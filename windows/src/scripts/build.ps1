@@ -27,7 +27,7 @@ try {
     if (Test-Path -LiteralPath $package) {Remove-Item -LiteralPath $package -Recurse -Force}
     New-Item -ItemType Directory -Force $package|Out-Null
     Copy-Item dist/SorryRKN.exe,dist/check-network.exe,README.md,VALIDATION.md $package
-    Copy-Item runtime,licenses $package -Recurse
+    Copy-Item runtime,licenses $package -Recurse -Exclude '*.log'
     $packageRoot=[IO.Path]::GetFullPath($package).TrimEnd('\')+'\'
     Get-ChildItem "$package/runtime" -Directory -Recurse -Filter '__pycache__' | ForEach-Object {
         $cachePath=[IO.Path]::GetFullPath($_.FullName)

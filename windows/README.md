@@ -4,7 +4,7 @@
 
 Локальный обход DPI и Telegram-прокси, минималистичный интерфейс и управление через системный трей.
 
-[**Скачать установщик 1.1.0**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.1.0/windows/SorryRKN-Windows-1.1.0-Setup.exe) · [**Переносной ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.1.0/windows/SorryRKN-Windows-1.1.0.zip)
+[**Скачать установщик 1.9.2**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2-Setup.exe) · [**Переносной ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2.zip)
 
 Windows 10/11 x64, Intel/AMD. Для WinDivert нужны права администратора; Python включён в дистрибутив. ZIP нужно распаковать целиком.
 
@@ -21,6 +21,6 @@ Windows 10/11 x64, Intel/AMD. Для WinDivert нужны права админ�
 
 ## Для разработчиков
 
-[Исходники](src) · [Сборка](src/BUILD.md) · [Архив исходников 1.1.0](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.1.0/windows/SorryRKN-Windows-1.1.0-source.zip)
+[Исходники](src) · [Сборка](src/BUILD.md) · [Исходники 1.9.2](https://github.com/Def01d/SorryRKN/tree/windows-v1.9.2/windows/src)
 
 Используются оригинальные zapret/winws + WinDivert и Flowseal/tg-ws-proxy. Это независимое приложение, не официальный продукт авторов компонентов. Лицензии включены в `licenses`; результат обхода зависит от сети.
