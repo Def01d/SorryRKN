@@ -37,8 +37,9 @@ type managedCarrier struct {
 type Client struct {
 	cfg *ClientConfig
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx      context.Context
+	cancel   context.CancelFunc
+	stopOnce sync.Once
 
 	lnMu sync.Mutex
 	ln   net.Listener
@@ -97,20 +98,24 @@ func (c *Client) Start(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("не удалось открыть локальный порт mirage: %w", err)
 	}
 	c.lnMu.Lock()
+	if c.ln != nil || c.ctx.Err() != nil {
+		c.lnMu.Unlock()
+		_ = ln.Close()
+		return "", errors.New("клиент mirage уже запущен или остановлен")
+	}
 	c.ln = ln
+	c.wg.Add(2)
 	c.lnMu.Unlock()
 
-	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
 		select {
 		case <-ctx.Done():
-			_ = c.Close()
+			c.stop()
 		case <-c.ctx.Done():
 		}
 	}()
 
-	c.wg.Add(1)
 	go c.acceptLoop(ln)
 	return ln.Addr().String(), nil
 }
@@ -126,30 +131,36 @@ func (c *Client) Serve(ctx context.Context) error {
 
 // Close shuts down the listener and all active/retiring carriers.
 func (c *Client) Close() error {
-	c.cancel()
-	c.lnMu.Lock()
-	ln := c.ln
-	c.ln = nil
-	c.lnMu.Unlock()
-	if ln != nil {
-		_ = ln.Close()
-	}
-
-	c.poolMu.Lock()
-	active := c.active
-	c.active = nil
-	retiring := c.retiring
-	c.retiring = nil
-	c.poolMu.Unlock()
-
-	if active != nil {
-		_ = active.mux.Close()
-	}
-	for _, r := range retiring {
-		_ = r.mux.Close()
-	}
+	c.stop()
 	c.wg.Wait()
 	return nil
+}
+
+func (c *Client) stop() {
+	c.stopOnce.Do(func() {
+		c.cancel()
+		c.lnMu.Lock()
+		ln := c.ln
+		c.ln = nil
+		c.lnMu.Unlock()
+		if ln != nil {
+			_ = ln.Close()
+		}
+
+		c.poolMu.Lock()
+		active := c.active
+		c.active = nil
+		retiring := c.retiring
+		c.retiring = nil
+		c.poolMu.Unlock()
+
+		if active != nil {
+			_ = active.mux.Close()
+		}
+		for _, r := range retiring {
+			_ = r.mux.Close()
+		}
+	})
 }
 
 func (c *Client) acceptLoop(ln net.Listener) {
@@ -162,6 +173,8 @@ func (c *Client) acceptLoop(ln net.Listener) {
 		c.wg.Add(1)
 		go func(nc net.Conn) {
 			defer c.wg.Done()
+			stop := context.AfterFunc(c.ctx, func() { _ = nc.Close() })
+			defer stop()
 			c.handleSOCKS5(nc)
 		}(conn)
 	}
@@ -211,6 +224,9 @@ func (c *Client) acquireCarrier(ctx context.Context) (*muxCarrier, error) {
 
 		c.poolMu.Lock()
 		if err == nil {
+			err = c.ctx.Err()
+		}
+		if err == nil {
 			if c.active != nil {
 				c.active.mux.MarkRetired()
 				c.retiring = append(c.retiring, c.active)
@@ -222,6 +238,9 @@ func (c *Client) acquireCarrier(ctx context.Context) (*muxCarrier, error) {
 		c.poolMu.Unlock()
 
 		if err != nil {
+			if mc != nil {
+				_ = mc.mux.Close()
+			}
 			return nil, err
 		}
 		return mc.mux, nil
@@ -355,6 +374,8 @@ func (c *Client) dialEndpoint(ctx context.Context, addr string) (*managedCarrier
 	if err != nil {
 		return nil, err
 	}
+	stopClosing := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	defer stopClosing()
 	if tc, ok := rawConn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
@@ -435,6 +456,10 @@ func (c *Client) dialEndpoint(ctx context.Context, addr string) (*managedCarrier
 		return nil, err
 	}
 	keys := deriveSessionKeys(shared, c.cfg.Secret, cliNonce, srvNonce)
+	if !stopClosing() {
+		_ = rawConn.Close()
+		return nil, ctx.Err()
+	}
 
 	bc := &bufferedConn{Conn: uConn, br: br}
 	codec, err := newWireCodec(bc, true, keys, c.cfg.Chaff)

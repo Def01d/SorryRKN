@@ -162,7 +162,7 @@ LoadCredential=cert.pem:$state/cert.pem
 LoadCredential=key.pem:$state/key.pem
 LoadCredential=secret:$state/secret
 ExecStartPre=+$lib/firewall up
-ExecStart=$bin server --listen :2096 --cert %d/cert.pem --key %d/key.pem --secret-file %d/secret --chaff=true
+ExecStart=$bin server --listen :2096 --cert \${CREDENTIALS_DIRECTORY}/cert.pem --key \${CREDENTIALS_DIRECTORY}/key.pem --secret-file \${CREDENTIALS_DIRECTORY}/secret --chaff=true
 ExecStopPost=+$lib/firewall down
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE

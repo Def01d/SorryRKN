@@ -22,6 +22,65 @@ import (
 	"time"
 )
 
+func TestClientCancelReleasesIdleSOCKSConnection(t *testing.T) {
+	client, err := NewClient(&ClientConfig{ServerHost: "127.0.0.1", ServerPort: 2096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addr, err := client.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
+		t.Fatal(err)
+	}
+	var response [2]byte
+	if _, err := io.ReadFull(conn, response[:]); err != nil || response != [2]byte{5, 0} {
+		t.Fatalf("SOCKS greeting: %v, %v", response, err)
+	}
+
+	cancel()
+	stopped := make(chan struct{})
+	go func() {
+		_ = client.Close()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("client shutdown waited for an inactive SOCKS connection")
+	}
+}
+
+func TestClientServeReturnsOnParentCancellation(t *testing.T) {
+	client, err := NewClient(&ClientConfig{ServerHost: "127.0.0.1", ServerPort: 2096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- client.Serve(ctx) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the cancellation watcher waited for itself during shutdown")
+	}
+}
+
 func TestURIRoundTripAndValidation(t *testing.T) {
 	secB64, pinHex, _, _, err := GenerateCredentials("edge.example.com")
 	if err != nil {
