@@ -43,6 +43,7 @@ var jobResult = make(chan func(), 1)
 var linkMu sync.Mutex
 var tunnelClosing bool
 var wasActive bool
+var viaSSH bool
 
 func libraryPath() string { return filepath.Join(data, "vpn-library.bin") }
 func loadLibrary()        { vpnLibrary, libraryError = tunnel.Load(libraryPath()) }
@@ -173,6 +174,9 @@ func paintVPN(dc uintptr) {
 	}
 	if vpnSession.Active() {
 		title = "VPN включён"
+		if viaSSH {
+			title = "VPN через SSH"
+		}
 		dotColor = GREEN
 		heroStroke = GREEN
 	}
@@ -319,16 +323,21 @@ func toggleVPN() {
 	}
 	cfg := currentConfig()
 	opts := tunnel.Options{ExcludedApps: cfg.ExcludedApps, DirectDomains: cfg.DirectDomains}
+	server, err := routeServer(vpnLibrary.Sources[vpnLibrary.SelectedSource], p)
+	if err != nil {
+		errorMessage(err.Error())
+		return
+	}
 	startWork("Подключение…", 45*time.Second, func(ctx context.Context) (func(), error) {
 		linkMu.Lock()
 		defer linkMu.Unlock()
 		if tunnelClosing || ctx.Err() != nil {
 			return nil, errors.New("Подключение отменено")
 		}
-		if err := vpnSession.StartWithOptions(filepath.Dir(root), p, opts); err != nil {
+		if err := vpnSession.StartRoute(ctx, filepath.Dir(root), p, opts, server); err != nil {
 			return nil, err
 		}
-		return func() { wasActive = true; call(user, "SetTimer", hwnd, vpnTimer, 1000, 0) }, nil
+		return func() { wasActive = true; viaSSH = server != nil; call(user, "SetTimer", hwnd, vpnTimer, 1000, 0) }, nil
 	})
 }
 func restartVPNIfActive() {
@@ -344,6 +353,11 @@ func restartVPNIfActive() {
 		ExcludedApps:  append([]string(nil), cfg.ExcludedApps...),
 		DirectDomains: append([]string(nil), cfg.DirectDomains...),
 	}
+	server, err := routeServer(vpnLibrary.Sources[vpnLibrary.SelectedSource], p)
+	if err != nil {
+		errorMessage(err.Error())
+		return
+	}
 	startWork("Применяем исключения…", 45*time.Second, func(ctx context.Context) (func(), error) {
 		linkMu.Lock()
 		defer linkMu.Unlock()
@@ -351,10 +365,10 @@ func restartVPNIfActive() {
 		if tunnelClosing || ctx.Err() != nil {
 			return func() { wasActive = false; call(user, "KillTimer", hwnd, vpnTimer) }, errors.New("Переподключение отменено")
 		}
-		if err := vpnSession.StartWithOptions(filepath.Dir(root), p, opts); err != nil {
+		if err := vpnSession.StartRoute(ctx, filepath.Dir(root), p, opts, server); err != nil {
 			return func() { wasActive = false; call(user, "KillTimer", hwnd, vpnTimer) }, err
 		}
-		return func() { wasActive = true; call(user, "SetTimer", hwnd, vpnTimer, 1000, 0) }, nil
+		return func() { wasActive = true; viaSSH = server != nil; call(user, "SetTimer", hwnd, vpnTimer, 1000, 0) }, nil
 	})
 }
 func watchTunnel() {

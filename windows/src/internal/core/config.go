@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 )
 
-const Version = "1.9.1"
-const VersionCode = 10901
+const Version = "1.9.2"
+const VersionCode = 10902
 const UpdateURL = "https://raw.githubusercontent.com/Def01d/SorryRKN/main/windows-update.json"
 
 type Config struct {

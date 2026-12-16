@@ -101,6 +101,21 @@ type savedServer struct {
 	Nodes          map[string]string `json:"nodes,omitempty"`
 	PublicSOCKS    string            `json:"public_socks,omitempty"`
 	PublicTelegram string            `json:"public_telegram,omitempty"`
+	ViaSSH         bool              `json:"via_ssh,omitempty"`
+}
+
+// Older releases wrote raw links. New device profiles are bound to the
+// current Windows user, just like the library and remembered SSH password.
+func (s savedServer) nodeLink(key string) (string, error) {
+	value := s.Nodes[key]
+	if enc, ok := strings.CutPrefix(value, "dpapi:"); ok {
+		link, err := platform.UnprotectText(enc)
+		if err != nil {
+			return "", errors.New("не удалось открыть сохранённый профиль VPN")
+		}
+		return link, nil
+	}
+	return value, nil
 }
 
 type serverPrefs struct {
@@ -137,6 +152,7 @@ const (
 	sshDelServer       = 1223
 	sshName            = 1224
 	sshRememberPass    = 1225
+	sshViaVPN          = 1226
 	sshFleetCheck      = 1227
 	sshPurgeAll        = 1228
 	sshProtoStop       = 1229
@@ -300,6 +316,8 @@ func createServerPage() {
 	caption("Путь к SSH-ключу (опционально)", 28, 452, 268)
 	input(sshKey, "", 28, 474, 268, 0)
 	smallBtn(sshForget, "Забыть SSH-ключ", 28, 514, 268, 32)
+	field("BUTTON", "", sshViaVPN, 28, 559, 18, 18, 0x00010003)
+	caption("Мираж и HTTPS-реле через SSH", 52, 558, 246)
 
 	// Right Column Card 1: Fleet Header & Maintenance (x=322..888, y=60..150)
 	field("STATIC", "Добавьте VPS слева или выберите из списка.", sshHeaderStatus, 336, 70, 538, 22, 0)
@@ -393,6 +411,7 @@ func syncServerForm() {
 		setLabel(fields[sshPass], "")
 		setLabel(fields[sshKey], "")
 		setCheckState(sshRememberPass, false)
+		setCheckState(sshViaVPN, false)
 		setLabel(fields[sshHeaderStatus], "Новый сервер · Заполните данные и нажмите «Сохранить»")
 		setLabel(fields[sshProtoStatusLine], "Нет активного сервера")
 		setLabel(fields[sshSocksStatusLine], "SOCKS5 не настроен")
@@ -400,6 +419,7 @@ func syncServerForm() {
 	}
 
 	s := sshPrefs.Servers[idx]
+	setCheckState(sshViaVPN, s.ViaSSH)
 	setLabel(fields[sshName], s.Name)
 	setLabel(fields[sshHost], s.Host)
 	setLabel(fields[sshPort], strconv.Itoa(s.Port))
@@ -508,6 +528,8 @@ func readFormServer(existing *savedServer) (savedServer, string, error) {
 	out.Port = port
 	out.User = user
 	out.KeyPath = keyPath
+	out.ViaSSH = checkState(sshViaVPN)
+
 	if checkState(sshRememberPass) && pass != "" {
 		enc, err := platform.ProtectText(pass)
 		if err != nil {
@@ -610,6 +632,9 @@ func serverCommand(n, notify int) {
 	}
 
 	switch n {
+	case sshViaVPN:
+		setLabel(fields[sshOutput], "Сохраните настройку. Для «Миража» SSH доставляет соединение до сервера, для HTTPS подключается к его внутреннему TCP/UDP-реле. На другие устройства по ссылке настройка не переносится.")
+		return
 	case sshNewServer:
 		editingNewServer = true
 		call(user, "SendMessageW", fields[sshServerList], 0x0186, ^uintptr(0), 0)
@@ -627,6 +652,10 @@ func serverCommand(n, notify int) {
 		srv, _, err := readFormServer(cur)
 		if err != nil {
 			errorMessage(err.Error())
+			return
+		}
+		if srv.ViaSSH && srv.EncPassword == "" && srv.KeyPath == "" {
+			errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере.")
 			return
 		}
 		if _, err := saveServerEntry(srv); err != nil {
@@ -675,7 +704,11 @@ func serverCommand(n, notify int) {
 			return
 		}
 		spec := vpnProtocolsList[pIdx]
-		link := sshPrefs.Servers[idx].Nodes[spec.Key]
+		link, err := sshPrefs.Servers[idx].nodeLink(spec.Key)
+		if err != nil {
+			errorMessage(err.Error())
+			return
+		}
 		if link == "" {
 			errorMessage("Профиль «" + spec.Title + "» ещё не получен для этого сервера. Нажмите «Установить и выбрать узел».")
 			return
@@ -809,6 +842,10 @@ func serverCommand(n, notify int) {
 		return
 	}
 
+	if srv.ViaSSH && srv.EncPassword == "" && srv.KeyPath == "" && (action == selfhost.InstallMirage || action == selfhost.InstallHTTPS) {
+		errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере.")
+		return
+	}
 	if _, err := saveServerEntry(srv); err != nil {
 		errorMessage(err.Error())
 		return
@@ -845,12 +882,17 @@ func serverCommand(n, notify int) {
 
 			var imported tunnel.Profile
 			var hasProfile bool
+			var protectedLink string
 			if result.NodeURL != "" {
 				profiles, impErr := tunnel.Import(ctx, result.NodeURL)
 				if impErr != nil {
 					return nil, impErr
 				}
 				if len(profiles) > 0 {
+					protectedLink, impErr = platform.ProtectText(result.NodeURL)
+					if impErr != nil {
+						return nil, errors.New("не удалось защитить новый профиль VPN")
+					}
 					imported = profiles[0]
 					hasProfile = true
 				}
@@ -917,7 +959,7 @@ func serverCommand(n, notify int) {
 						updated.Fleet["socks_ssh"] = "running"
 					case hasProfile:
 						updated.Fleet[spec.Key] = "running"
-						updated.Nodes[spec.Key] = result.NodeURL
+						updated.Nodes[spec.Key] = "dpapi:" + protectedLink
 						imported.Name = spec.Title + " · " + updated.Name
 						source := tunnel.Source{
 							Name:      imported.Name,
@@ -956,4 +998,54 @@ func serverCommand(n, notify int) {
 			}
 		}, nil
 	})
+}
+
+// An imported link or subscription cannot opt itself into using SSH.
+// Match the app-owned source, device profile and confirmed host key.
+func routeServer(src tunnel.Source, p tunnel.Profile) (*selfhost.Server, error) {
+	if src.URL != "" || !strings.HasPrefix(src.ManagedID, "vps/") || (p.Protocol != "mirage" && p.Protocol != "naive") {
+		return nil, nil
+	}
+	var prefs serverPrefs
+	b, err := os.ReadFile(serverPrefsPath())
+	if err != nil || json.Unmarshal(b, &prefs) != nil {
+		return nil, errors.New("не удалось прочитать параметры своего сервера")
+	}
+	defer clear(b)
+	return matchServerRoute(prefs, src, p)
+}
+
+func matchServerRoute(prefs serverPrefs, src tunnel.Source, p tunnel.Profile) (*selfhost.Server, error) {
+	key := "mirage"
+	if p.Protocol == "naive" {
+		key = "https"
+	} else if p.Protocol != "mirage" {
+		return nil, nil
+	}
+	for _, srv := range prefs.Servers {
+		if src.URL != "" || srv.ID == "" || src.ManagedID != "vps/"+srv.ID+"/"+key || !srv.ViaSSH {
+			continue
+		}
+		link, err := srv.nodeLink(key)
+		if err != nil {
+			return nil, err
+		}
+		if p.Link == "" || link != p.Link || len(src.Profiles) != 1 || src.Profiles[0].Link != p.Link {
+			return nil, errors.New("профиль изменился. Обновите его в разделе «Свой сервер»")
+		}
+		pin := prefs.Pins[net.JoinHostPort(strings.ToLower(srv.Host), strconv.Itoa(srv.Port))]
+		if pin == "" {
+			return nil, errors.New("подтвердите ключ SSH в разделе «Свой сервер»")
+		}
+		target := &selfhost.Server{Host: srv.Host, Port: srv.Port, User: srv.User, KeyPath: srv.KeyPath, Fingerprint: pin}
+		if srv.EncPassword != "" {
+			pw, err := platform.UnprotectText(srv.EncPassword)
+			if err != nil {
+				return nil, errors.New("не удалось прочитать сохранённый пароль SSH")
+			}
+			target.Password = pw
+		}
+		return target, nil
+	}
+	return nil, nil
 }

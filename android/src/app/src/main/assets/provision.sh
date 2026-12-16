@@ -190,7 +190,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ExecStartPre=+/bin/sh -c '/usr/sbin/iptables -w 10 -C INPUT -p tcp --dport 443 -m comment --comment sorryrkn-https -j ACCEPT 2>/dev/null || /usr/sbin/iptables -w 10 -I INPUT -p tcp --dport 443 -m comment --comment sorryrkn-https -j ACCEPT'
-ExecStart=$runtime/caddy run --config %d/Caddyfile --adapter caddyfile
+ExecStart=$runtime/caddy run --config \${CREDENTIALS_DIRECTORY}/Caddyfile --adapter caddyfile
 ExecStopPost=+/bin/sh -c '/usr/sbin/iptables -w 10 -D INPUT -p tcp --dport 443 -m comment --comment sorryrkn-https -j ACCEPT 2>/dev/null || true'
 Restart=on-failure
 RestartSec=3
@@ -277,7 +277,7 @@ Wants=network-online.target
 [Service]
 DynamicUser=yes
 LoadCredential=config.json:$dir/relay.json
-ExecStart=$engine run -c %d/config.json
+ExecStart=$engine run -c \${CREDENTIALS_DIRECTORY}/config.json
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

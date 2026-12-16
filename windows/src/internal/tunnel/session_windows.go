@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"sorryrkn/internal/mirage"
+	"sorryrkn/internal/selfhost"
 )
 
 // Session owns exactly one child engine. Credentials reach it only through stdin.
@@ -24,6 +25,7 @@ type Session struct {
 	mu        sync.Mutex
 	child     *engine
 	mirageCli *mirage.Client
+	forward   *selfhost.Forward
 	active    atomic.Pointer[engine]
 }
 type engine struct {
@@ -51,41 +53,67 @@ func (s *Session) Start(appDir string, p Profile, excludedApps ...string) error 
 }
 
 func (s *Session) StartWithOptions(appDir string, p Profile, opts Options) error {
-	ctx := context.Background()
+	return s.StartRoute(context.Background(), appDir, p, opts, nil)
+}
+
+// StartRoute uses ctx only for setup. Closing the engine releases the forward
+// and a disconnected SSH session must not leave the UI showing a working VPN.
+func (s *Session) StartRoute(ctx context.Context, appDir string, p Profile, opts Options, server *selfhost.Server) error {
+	var f *selfhost.Forward
+	var err error
+	if server != nil {
+		life, cancel := context.WithCancel(context.Background())
+		detach := context.AfterFunc(ctx, cancel)
+		p, f, err = openSSHRoute(life, p, *server)
+		if !detach() || err != nil {
+			cancel()
+			if err != nil {
+				return err
+			}
+			return ctx.Err()
+		}
+		go func() { <-f.Done(); cancel() }()
+		defer func() {
+			if err != nil {
+				f.Close()
+			}
+		}()
+	}
 	cfg, err := configForOptions(ctx, p, opts)
 	if err != nil {
 		return err
 	}
-	bridge, err := attachMirageBridge(ctx, p, cfg)
+	if f != nil {
+		if err = excludeSSHPeer(cfg, f.Peer()); err != nil {
+			return err
+		}
+	}
+	bridge, err := attachMirageBridge(context.Background(), p, cfg)
 	if err != nil {
 		return err
 	}
 	data, err := json.Marshal(cfg)
-	if err != nil {
-		if bridge != nil {
-			_ = bridge.Close()
-		}
-		return err
+	if err == nil {
+		defer clear(data)
+		err = s.startManaged(ctx, appDir, data, bridge, f)
 	}
-	defer clear(data)
-	if err := s.start(appDir, data); err != nil {
-		if bridge != nil {
-			_ = bridge.Close()
-		}
-		return err
+	if err != nil && bridge != nil {
+		bridge.Close()
 	}
-	if bridge != nil {
+	return err
+}
+
+func (s *Session) watchForward(c *engine, f *selfhost.Forward) {
+	select {
+	case <-c.done:
+		f.Close()
+	case <-f.Done():
 		s.mu.Lock()
-		if s.child != nil {
-			s.mirageCli = bridge
-			bridge = nil
-		}
-		s.mu.Unlock()
-		if bridge != nil {
-			_ = bridge.Close()
+		defer s.mu.Unlock()
+		if s.child == c {
+			s.stopLocked()
 		}
 	}
-	return nil
 }
 
 type readyLog struct {
@@ -112,6 +140,9 @@ func (s *Session) start(appDir string, data []byte) error {
 	return s.startContext(context.Background(), appDir, data)
 }
 func (s *Session) startContext(ctx context.Context, appDir string, data []byte) error {
+	return s.startManaged(ctx, appDir, data, nil, nil)
+}
+func (s *Session) startManaged(ctx context.Context, appDir string, data []byte, bridge *mirage.Client, f *selfhost.Forward) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -122,6 +153,10 @@ func (s *Session) startContext(ctx context.Context, appDir string, data []byte) 
 		case <-s.child.done:
 			windows.CloseHandle(s.child.job)
 			s.child = nil
+			if s.forward != nil {
+				s.forward.Close()
+				s.forward = nil
+			}
 			if s.mirageCli != nil {
 				_ = s.mirageCli.Close()
 				s.mirageCli = nil
@@ -193,6 +228,11 @@ func (s *Session) startContext(ctx context.Context, appDir string, data []byte) 
 	select {
 	case <-log.ready:
 		s.child = c
+		s.mirageCli = bridge
+		s.forward = f
+		if f != nil {
+			go s.watchForward(c, f)
+		}
 		s.active.Store(c)
 		return nil
 	case <-c.done:
@@ -214,6 +254,13 @@ func (c *engine) terminate() {
 func (s *Session) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopLocked()
+}
+func (s *Session) stopLocked() {
+	if s.forward != nil {
+		defer s.forward.Close()
+		s.forward = nil
+	}
 	bridge := s.mirageCli
 	s.mirageCli = nil
 	if bridge != nil {

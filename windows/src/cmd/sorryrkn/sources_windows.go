@@ -194,11 +194,13 @@ func probeSources(sourceIndex, nodeIndex int) {
 		return
 	}
 	profiles := []tunnel.Profile{source.Profiles[nodeIndex]}
+	sources := []tunnel.Source{source}
 	if _, host, owned := strings.Cut(source.ManagedID, "/"); owned {
 		for i, s := range vpnLibrary.Sources {
 			_, other, managed := strings.Cut(s.ManagedID, "/")
 			if i != sourceIndex && managed && other == host && len(s.Profiles) > 0 {
 				profiles = append(profiles, s.Profiles[0])
+				sources = append(sources, s)
 			}
 		}
 	}
@@ -217,7 +219,16 @@ func probeSources(sourceIndex, nodeIndex int) {
 			waits.Add(1)
 			go func(i int, p tunnel.Profile) {
 				defer waits.Done()
-				checks, e := tunnel.Diagnose(ctx, filepath.Dir(root), p)
+				server, e := routeServer(sources[i], p)
+				var checks []string
+				if e == nil {
+					if server != nil {
+						p.Name += " · через SSH"
+						checks, e = tunnel.DiagnoseSSH(ctx, filepath.Dir(root), p, *server)
+					} else {
+						checks, e = tunnel.Diagnose(ctx, filepath.Dir(root), p)
+					}
+				}
 				if e != nil {
 					lines[i] = p.Name + " — " + e.Error()
 				} else {

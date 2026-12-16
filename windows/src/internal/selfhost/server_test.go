@@ -192,3 +192,27 @@ func TestCancellationInterruptsHandshake(t *testing.T) {
 		t.Fatal("handshake did not cancel")
 	}
 }
+
+// The VPS shell must leave the variable intact for systemd to expand.
+// systemd 249 supports LoadCredential but rejects the newer %d specifier.
+func TestCredentialPathsOnSystemd249(t *testing.T) {
+	for name, script := range map[string]string{
+		"https": script, "reality": realityScript, "mirage": mirageScript, "fleet": protocolsScript,
+	} {
+		for _, line := range strings.Split(script, "\n") {
+			if !strings.HasPrefix(line, "LoadCredential=") {
+				continue
+			}
+			credential, _, ok := strings.Cut(strings.TrimPrefix(line, "LoadCredential="), ":")
+			if !ok {
+				t.Fatalf("%s: malformed LoadCredential", name)
+			}
+			if credential == "password" {
+				continue
+			} // Python reads os.environ directly.
+			if !strings.Contains(script, `\${CREDENTIALS_DIRECTORY}/`+credential) || strings.Contains(script, "%d/") {
+				t.Errorf("%s: invalid credential path for %s", name, credential)
+			}
+		}
+	}
+}
