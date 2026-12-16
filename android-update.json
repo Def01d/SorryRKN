@@ -1,17 +1,17 @@
 {
   "platform": "android",
   "applicationId": "io.github.def01d.sorryrkn",
-  "versionCode": 10300,
-  "versionName": "1.3.0",
+  "versionCode": 10301,
+  "versionName": "1.3.1",
   "minSdk": 26,
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.3.0/android/SorryRKN-Android-1.3.0.apk",
-  "size": 60511745,
-  "sha256": "8f1b181ee97b0c8461f96538ed8acf7bba8a6707b4875b932416bcbb09e844f0",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.3.1/android/SorryRKN-Android-1.3.1.apk",
+  "size": 60745217,
+  "sha256": "b05a217cef64f34a063cf2830b2ddfe7b1b25632d9a492bcdd4c9999e484d947",
   "certificateSha256": "62d06753eab97aa19304d8adcdcdcf6bf5fe4e72e58336dd7085de4236880f1f",
-  "notes": "Исключения приложений: выбор программ на телефоне (поиск и фильтр системных) для прямого выхода мимо локального обхода и VPN-туннеля. Настройки и Telegram-прокси сохраняются.",
-  "signed": "eyJwbGF0Zm9ybSI6ImFuZHJvaWQiLCJhcHBsaWNhdGlvbklkIjoiaW8uZ2l0aHViLmRlZjAxZC5zb3JyeXJrbiIsInZlcnNpb25Db2RlIjoxMDMwMCwidmVyc2lvbk5hbWUiOiIxLjMuMCIsIm1pblNkayI6MjYsInVybCI6Imh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbS9EZWYwMWQvU29ycnlSS04vYW5kcm9pZC12MS4zLjAvYW5kcm9pZC9Tb3JyeVJLTi1BbmRyb2lkLTEuMy4wLmFwayIsInNpemUiOjYwNTExNzQ1LCJzaGEyNTYiOiI4ZjFiMTgxZWU5N2IwYzg0NjFmOTY1MzhlZDhhY2Y3YmJhOGE2NzA3YjQ4NzViOTMyNDE2YmNiYjA5ZTg0NGYwIiwiY2VydGlmaWNhdGVTaGEyNTYiOiI2MmQwNjc1M2VhYjk3YWExOTMwNGQ4YWRjZGNkY2Y2YmY1ZmU0ZTcyZTU4MzM2ZGQ3MDg1ZGU0MjM2ODgwZjFmIiwibm90ZXMiOiLQmNGB0LrQu9GO0YfQtdC90LjRjyDQv9GA0LjQu9C+0LbQtdC90LjQuTog0LLRi9Cx0L7RgCDQv9GA0L7Qs9GA0LDQvNC8INC90LAg0YLQtdC70LXRhNC+0L3QtSAo0L/QvtC40YHQuiDQuCDRhNC40LvRjNGC0YAg0YHQuNGB0YLQtdC80L3Ri9GFKSDQtNC70Y8g0L/RgNGP0LzQvtCz0L4g0LLRi9GF0L7QtNCwINC80LjQvNC+INC70L7QutCw0LvRjNC90L7Qs9C+INC+0LHRhdC+0LTQsCDQuCBWUE4t0YLRg9C90L3QtdC70Y8uINCd0LDRgdGC0YDQvtC50LrQuCDQuCBUZWxlZ3JhbS3Qv9GA0L7QutGB0Lgg0YHQvtGF0YDQsNC90Y/RjtGC0YHRjy4ifQ==",
+  "notes": "Исправлены запуск «Миража», HTTPS и TCP/UDP-реле на VPS с systemd 249 и завершение клиента «Миража». Если служба не запускалась, повторите установку протокола из обновлённого приложения.",
+  "signed": "eyJwbGF0Zm9ybSI6ImFuZHJvaWQiLCJhcHBsaWNhdGlvbklkIjoiaW8uZ2l0aHViLmRlZjAxZC5zb3JyeXJrbiIsInZlcnNpb25Db2RlIjoxMDMwMSwidmVyc2lvbk5hbWUiOiIxLjMuMSIsIm1pblNkayI6MjYsInVybCI6Imh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbS9EZWYwMWQvU29ycnlSS04vYW5kcm9pZC12MS4zLjEvYW5kcm9pZC9Tb3JyeVJLTi1BbmRyb2lkLTEuMy4xLmFwayIsInNpemUiOjYwNzQ1MjE3LCJzaGEyNTYiOiJiMDVhMjE3Y2VmNjRmMzRhMDYzY2YyODMwYjJkZGZlN2IxYjI1NjMyZDlhNDkyYmNkZDRjOTk5OWU0ODRkOTQ3IiwiY2VydGlmaWNhdGVTaGEyNTYiOiI2MmQwNjc1M2VhYjk3YWExOTMwNGQ4YWRjZGNkY2Y2YmY1ZmU0ZTcyZTU4MzM2ZGQ3MDg1ZGU0MjM2ODgwZjFmIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3RiyDQt9Cw0L/Rg9GB0LogwqvQnNC40YDQsNC20LDCuywgSFRUUFMg0LggVENQL1VEUC3RgNC10LvQtSDQvdCwIFZQUyDRgSBzeXN0ZW1kIDI0OSDQuCDQt9Cw0LLQtdGA0YjQtdC90LjQtSDQutC70LjQtdC90YLQsCDCq9Cc0LjRgNCw0LbQsMK7LiDQldGB0LvQuCDRgdC70YPQttCx0LAg0L3QtSDQt9Cw0L/Rg9GB0LrQsNC70LDRgdGMLCDQv9C+0LLRgtC+0YDQuNGC0LUg0YPRgdGC0LDQvdC+0LLQutGDINC/0YDQvtGC0L7QutC+0LvQsCDQuNC3INC+0LHQvdC+0LLQu9GR0L3QvdC+0LPQviDQv9GA0LjQu9C+0LbQtdC90LjRjy4ifQ==",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1795421770,
-  "expires": 1810973770,
-  "signature": "MEQCIERvb0zTazflHj8TpZk4YxiZK2lXdq6gFMn1Qj7WnUwPAiAmISWO00hXleRnYRQJpesC+TCWKCjInpwK49aS9Rz9eA=="
+  "signedAt": 1797444786,
+  "expires": 1812996786,
+  "signature": "MEYCIQCWWVwO7x3iredUTLTpZU8QO32D98Ng2uQ20GBXjoc2VgIhAJINchJgFig4S0p4cvbgCfEv0gX4uTlA1/jCig8EcyQy"
 }

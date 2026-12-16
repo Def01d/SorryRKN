@@ -1,14 +1,14 @@
 {
   "platform": "windows-x64",
-  "versionCode": 10901,
-  "versionName": "1.9.1",
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.1/windows/SorryRKN-Windows-1.9.1-Setup.exe",
-  "notes": "Исправлены исключения приложений в режиме VPN: регистронезависимое сопоставление процессов (включая eXpress.exe), исключение подсети 172.16.0.0/12 и корпоративный split-horizon DNS с «Правила → Напрямую».",
-  "size": 43920130,
-  "sha256": "f47aea1ec9d7b974685b753ba13fc0e8ddf7843de770f5eca9bc421fff521a89",
-  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTAxLCJ2ZXJzaW9uTmFtZSI6IjEuOS4xIiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuMS93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjEtU2V0dXAuZXhlIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3RiyDQuNGB0LrQu9GO0YfQtdC90LjRjyDQv9GA0LjQu9C+0LbQtdC90LjQuSDQsiDRgNC10LbQuNC80LUgVlBOOiDRgNC10LPQuNGB0YLRgNC+0L3QtdC30LDQstC40YHQuNC80L7QtSDRgdC+0L/QvtGB0YLQsNCy0LvQtdC90LjQtSDQv9GA0L7RhtC10YHRgdC+0LIgKNCy0LrQu9GO0YfQsNGPIGVYcHJlc3MuZXhlKSwg0LjRgdC60LvRjtGH0LXQvdC40LUg0L/QvtC00YHQtdGC0LggMTcyLjE2LjAuMC8xMiDQuCDQutC+0YDQv9C+0YDQsNGC0LjQstC90YvQuSBzcGxpdC1ob3Jpem9uIEROUyDRgSDCq9Cf0YDQsNCy0LjQu9CwIOKGkiDQndCw0L/RgNGP0LzRg9GOwrsuIiwic2l6ZSI6NDM5MjAxMzAsInNoYTI1NiI6ImY0N2FlYTFlYzlkN2I5NzQ2ODViNzUzYmExM2ZjMGU4ZGRmNzg0M2RlNzcwZjVlY2E5YmM0MjFmZmY1MjFhODkifQ==",
+  "versionCode": 10902,
+  "versionName": "1.9.2",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2-Setup.exe",
+  "notes": "Исправлены установка служб VPS на systemd 249 и зависание «Миража». Если сайты не открываются, выберите «Свой сервер» → «Мираж и HTTPS-реле через SSH» и сохраните настройки.",
+  "size": 44174081,
+  "sha256": "fc7e0df80155f59e53bdc42686541fa860bce61913971f0e6871c1e7347e802b",
+  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTAyLCJ2ZXJzaW9uTmFtZSI6IjEuOS4yIiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuMi93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjItU2V0dXAuZXhlIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3RiyDRg9GB0YLQsNC90L7QstC60LAg0YHQu9GD0LbQsSBWUFMg0L3QsCBzeXN0ZW1kIDI0OSDQuCDQt9Cw0LLQuNGB0LDQvdC40LUgwqvQnNC40YDQsNC20LDCuy4g0JXRgdC70Lgg0YHQsNC50YLRiyDQvdC1INC+0YLQutGA0YvQstCw0Y7RgtGB0Y8sINCy0YvQsdC10YDQuNGC0LUgwqvQodCy0L7QuSDRgdC10YDQstC10YDCuyDihpIgwqvQnNC40YDQsNC2INC4IEhUVFBTLdGA0LXQu9C1INGH0LXRgNC10LcgU1NIwrsg0Lgg0YHQvtGF0YDQsNC90LjRgtC1INC90LDRgdGC0YDQvtC50LrQuC4iLCJzaXplIjo0NDE3NDA4MSwic2hhMjU2IjoiZmM3ZTBkZjgwMTU1ZjU5ZTUzYmRjNDI2ODY1NDFmYTg2MGJjZTYxOTEzOTcxZjBlNjg3MWMxZTczNDdlODAyYiJ9",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1795424212,
-  "expires": 1810976212,
-  "signature": "MEYCIQCV2ZFvEKXJmtDafxIf684KRpnf4y862gd9EUUuyFq8DgIhANWwa1ed/1V5iArKEaHgzPUs3J8taLcPZVyBDy3epp1f"
+  "signedAt": 1797444785,
+  "expires": 1812996785,
+  "signature": "MEUCIF/P8sJtv1n0BYFnLlXCnjlQ1y0tLo0NCFCt+CEL2x8JAiEAhLWzaYq4I9t2hlILoObcDWeDMIFlVfMkvPsKCwfCtPg="
 }
