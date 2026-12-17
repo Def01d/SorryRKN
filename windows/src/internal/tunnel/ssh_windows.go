@@ -80,5 +80,10 @@ func DiagnoseSSH(ctx context.Context, appDir string, p Profile, s selfhost.Serve
 		return nil, err
 	}
 	defer f.Close()
-	return Diagnose(ctx, appDir, tmp)
+	v4 := f.IPv4Only(ctx)
+	lines, err := Diagnose(ctx, appDir, tmp)
+	if v4 && len(lines) > 0 {
+		lines[0] += " · VPS только с IPv4"
+	}
+	return lines, err
 }

@@ -61,6 +61,41 @@ func TestMixedSubscription(t *testing.T) {
 	_ = sha256.Size
 }
 
+func TestIPv4OnlySSHPolicy(t *testing.T) {
+	p, _, err := parseNode("vless://" + fakeUUID + "@127.0.0.1:12345?encryption=none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, only := range []bool{true, false} {
+		opts := Options{ipv4Only: only, ExcludedApps: []string{"mail.exe"}, DirectDomains: []string{"corp.example"}}
+		cfg, err := configForOptions(context.Background(), p, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dns := cfg["dns"].(object)["rules"].([]object)
+		if dns[0]["server"] != "direct-dns" || dns[3]["server"] != "direct-dns" || dns[len(dns)-3]["action"] != "evaluate" {
+			t.Fatal("direct DNS exclusions or split horizon lost")
+		}
+		emptyAAAA := dns[4]["query_type"] == "AAAA" && dns[4]["action"] == "predefined" && dns[4]["rcode"] == "NOERROR"
+		if emptyAAAA != only {
+			t.Fatal("unexpected AAAA policy")
+		}
+		rules := cfg["route"].(object)["rules"].([]object)
+		blocked := false
+		for i, rule := range rules {
+			if rule["action"] == "reject" && reflect.DeepEqual(rule["ip_cidr"], []string{"2000::/3"}) {
+				blocked = true
+				if i < 3 || rule["no_drop"] != true {
+					t.Fatal("expected fast rejection after app and LAN exclusions")
+				}
+			}
+		}
+		if blocked != only || len(cfg["inbounds"].([]object)[0]["address"].([]string)) != 2 {
+			t.Fatal("unexpected IPv6 policy or missing IPv6 tunnel route")
+		}
+	}
+}
+
 func TestConfigForExcludedApps(t *testing.T) {
 	p, _, err := parseNode("vless://" + fakeUUID + "@127.0.0.1:12345?encryption=none#Test")
 	if err != nil {

@@ -15,7 +15,9 @@
   <a href="https://github.com/Def01d/SorryRKN/releases">Релизы</a>
 </p>
 
-## Android 1.3.1 и Windows 1.9.2
+## Android 1.3.1 и Windows 1.9.3
+
+На VPS без маршрута и глобального адреса IPv6 Windows-клиент в режиме «Мираж и HTTPS-реле через SSH» теперь запрашивает для сайтов только доступные IPv4-адреса. Проверка выполняется при подключении. Настройки браузера и Windows сохраняются.
 
 Исправлены установка служб на systemd 249 и зависание при остановке «Миража». Если прямое соединение нестабильно, в Windows откройте «Свой сервер», включите **«Мираж и HTTPS-реле через SSH»** и сохраните настройки. [Настройка и условия подключения](docs/VPN.md)
 
@@ -31,8 +33,8 @@
 | Платформа | Версия | Скачать | Требования |
 | --- | --- | --- | --- |
 | **Android** | **1.3.1** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.3.1/android/SorryRKN-Android-1.3.1.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
-| **Windows** | **1.9.2** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
-| **Windows Portable** | **1.9.2** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
+| **Windows** | **1.9.3** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
+| **Windows Portable** | **1.9.3** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
 
 [Что изменилось](CHANGELOG.md) · [Контрольные суммы Android](android/SHA256SUMS.txt) · [Контрольные суммы Windows](windows/SHA256SUMS.txt)
 

@@ -73,6 +73,7 @@ func (s *Session) StartRoute(ctx context.Context, appDir string, p Profile, opts
 			return ctx.Err()
 		}
 		go func() { <-f.Done(); cancel() }()
+		opts.ipv4Only = f.IPv4Only(ctx)
 		defer func() {
 			if err != nil {
 				f.Close()

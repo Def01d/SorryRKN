@@ -30,6 +30,44 @@ func (f *Forward) Done() <-chan struct{} { return f.done }
 func (f *Forward) Address() string       { return f.listener.Addr().String() }
 func (f *Forward) Peer() net.IP          { return f.client.RemoteAddr().(*net.TCPAddr).IP }
 
+// IPv4Only checks the same pinned host without sending traffic to a test site.
+// An SSH account limited to forwarding, missing iproute2, or a slow probe must
+// leave the dual-stack configuration intact. Never use sudo for this check.
+func (f *Forward) IPv4Only(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	result := make(chan bool, 1)
+	go func() {
+		s, err := f.client.NewSession()
+		if err != nil {
+			result <- false
+			return
+		}
+		defer s.Close()
+		stop := context.AfterFunc(ctx, func() { s.Close() })
+		defer stop()
+		if ctx.Err() != nil {
+			return
+		}
+		var output limitedBuffer
+		s.Stdout = &output
+		err = s.Run(`set -e
+v4=$(ip -4 route show default)
+v6=$(ip -6 route show default)
+global=$(ip -6 -o addr show scope global)
+if [ -n "$v4" ] && [ -z "$v6" ] && [ -z "$global" ]; then printf 'ipv4-only'; fi`)
+		result <- err == nil && output.String() == "ipv4-only"
+	}()
+	select {
+	case ok := <-result:
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-f.Done():
+		return false
+	}
+}
+
 func (f *Forward) Close() error {
 	f.once.Do(func() {
 		f.stop()

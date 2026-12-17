@@ -25,6 +25,20 @@ import (
 type Options struct {
 	ExcludedApps  []string
 	DirectDomains []string
+	ipv4Only      bool // Per connection, only after checking a managed SSH host.
+}
+
+func hasPublicIPv6() bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true // preserve possible direct IPv6 routes on lookup failure
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() == nil && n.IP.IsGlobalUnicast() && !n.IP.IsPrivate() {
+			return true
+		}
+	}
+	return false
 }
 
 func processPathRegex(exe string) string {
@@ -109,11 +123,22 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 	if len(excludedRegexes) > 0 {
 		rules = append(rules, object{"process_path_regex": excludedRegexes, "action": "route", "outbound": "direct"})
 	}
+	// A browser may have cached AAAA records or its own DoH resolver. Refuse
+	// unreachable public v6 destinations before accepting the TCP handshake.
+	// Preserve domain-based direct routing on a dual-stack local network.
+	rejectV6 := object{"ip_cidr": []string{"2000::/3"}, "action": "reject", "no_drop": true}
+	earlyV6 := opts.ipv4Only && (len(directDomains) == 0 || !hasPublicIPv6())
+	if earlyV6 {
+		rules = append(rules, rejectV6)
+	}
 	if len(directDomains) > 0 {
 		rules = append(rules,
 			object{"action": "sniff"},
 			object{"domain_suffix": directDomains, "action": "route", "outbound": "direct"},
 		)
+	}
+	if opts.ipv4Only && !earlyV6 {
+		rules = append(rules, rejectV6)
 	}
 	// Prevent HTTP/3 QUIC-over-TCP congestion collapse while keeping real UDP
 	// (WebRTC voice, STUN, gaming) intact on TCP-based tunnels.
@@ -131,6 +156,11 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 	)
 	if len(directDomains) > 0 {
 		dnsRules = append(dnsRules, object{"domain_suffix": directDomains, "action": "route", "server": "direct-dns"})
+	}
+	if opts.ipv4Only {
+		// NOERROR with an empty answer suppresses only AAAA. NXDOMAIN could
+		// mark the name itself missing and break parallel IPv4 queries.
+		dnsRules = append(dnsRules, object{"query_type": "AAAA", "action": "predefined", "rcode": "NOERROR"})
 	}
 	dnsRules = append(dnsRules,
 		object{"action": "evaluate", "server": "remote"},

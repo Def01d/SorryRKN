@@ -1,10 +1,12 @@
 # SorryRKN для Windows
 
+На VPS без маршрута и глобального адреса IPv6 Windows-клиент в режиме «Мираж и HTTPS-реле через SSH» теперь запрашивает для сайтов только доступные IPv4-адреса. Проверка выполняется при подключении. Настройки браузера и Windows сохраняются.
+
 Выберите **«VPN и подписки»** в верхней части главного окна для подключения своего сервера или узла провайдера. При каждом запуске программа проверяет обновления. [Настройка VPN, SSH и SOCKS5](../docs/VPN.md).
 
 Локальный обход DPI и Telegram-прокси, минималистичный интерфейс и управление через системный трей.
 
-[**Скачать установщик 1.9.2**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2-Setup.exe) · [**Переносной ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.2/windows/SorryRKN-Windows-1.9.2.zip)
+[**Скачать установщик 1.9.3**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3-Setup.exe) · [**Переносной ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3.zip)
 
 Windows 10/11 x64, Intel/AMD. Для WinDivert нужны права администратора; Python включён в дистрибутив. ZIP нужно распаковать целиком.
 
@@ -21,6 +23,6 @@ Windows 10/11 x64, Intel/AMD. Для WinDivert нужны права админ�
 
 ## Для разработчиков
 
-[Исходники](src) · [Сборка](src/BUILD.md) · [Исходники 1.9.2](https://github.com/Def01d/SorryRKN/tree/windows-v1.9.2/windows/src)
+[Исходники](src) · [Сборка](src/BUILD.md) · [Исходники 1.9.3](https://github.com/Def01d/SorryRKN/tree/windows-v1.9.3/windows/src)
 
 Используются оригинальные zapret/winws + WinDivert и Flowseal/tg-ws-proxy. Это независимое приложение, не официальный продукт авторов компонентов. Лицензии включены в `licenses`; результат обхода зависит от сети.

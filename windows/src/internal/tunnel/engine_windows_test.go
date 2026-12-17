@@ -142,7 +142,7 @@ func TestIsolatedTUNRelay(t *testing.T) {
 	if os.Getenv("SORRYRKN_ISOLATED_TUN_TEST") != "1" || os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("requires isolated hosted runner")
 	}
-	for _, protocol := range []string{"naive", "vless"} {
+	for _, protocol := range []string{"naive", "vless", "vless-ipv4"} {
 		t.Run(protocol, func(t *testing.T) { testRelay(t, protocol, true, "") })
 	}
 }
@@ -176,7 +176,7 @@ func testRelay(t *testing.T, protocol string, useTUN bool, badPeer string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := configFor(context.Background(), p)
+	cfg, err := configForOptions(context.Background(), p, Options{ipv4Only: protocol == "vless-ipv4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +235,18 @@ func testRelay(t *testing.T, protocol string, useTUN bool, badPeer string) {
 	resp.Body.Close()
 	if err != nil || string(body) != "relay fixture reached" {
 		t.Fatalf("relay failed: %s, %v", body, err)
+	}
+	if useTUN && protocol == "vless-ipv4" {
+		// A stale AAAA result must not complete a TCP handshake and then
+		// disappear during TLS. The original v6 TUN route stays installed.
+		c, e := net.DialTimeout("tcp6", "[2001:db8::1]:443", 4*time.Second)
+		if e == nil {
+			c.Close()
+			t.Fatal("unreachable IPv6 destination was accepted")
+		}
+		if os.IsTimeout(e) {
+			t.Fatal("IPv6 rejection timed out")
+		}
 	}
 	child := client.child
 	client.Stop()

@@ -41,6 +41,11 @@ func TestPinnedSSHSession(t *testing.T) {
 	}
 	defer ln.Close()
 	transcript := make(chan string, 1)
+	type reply struct {
+		text string
+		code uint32
+	}
+	replies := make(chan reply, 1)
 	go func() {
 		for {
 			raw, err := ln.Accept()
@@ -73,8 +78,9 @@ func TestPinnedSSHSession(t *testing.T) {
 							return
 						}
 						transcript <- exec.Command + "\n" + string(program)
-						fmt.Fprintln(ch, "SRKN1\tSTATUS\tvpn:stopped\tsocks:missing")
-						ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+						response := <-replies
+						fmt.Fprint(ch, response.text)
+						ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{response.code}))
 						ch.Close()
 						break
 					}
@@ -97,6 +103,7 @@ func TestPinnedSSHSession(t *testing.T) {
 		t.Fatal("sent credentials before authenticating the server")
 	}
 	server.Fingerprint = pin
+	replies <- reply{"SRKN1\tSTATUS\tvpn:stopped\tsocks:missing\n", 0}
 	got, err := Run(ctx, server, Status)
 	if err != nil || got.Status != "VPN: остановлен · SOCKS5: не установлен" {
 		t.Fatalf("status: %v %v", got, err)
@@ -108,6 +115,34 @@ func TestPinnedSSHSession(t *testing.T) {
 	}
 	if passwordUses.Load() != 1 {
 		t.Fatal("expected one password authentication")
+	}
+	client, err := verifiedSSH(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	f := Forward{client: client, done: ctx.Done()}
+	for _, tc := range []struct {
+		reply
+		only bool
+	}{
+		{reply{"ipv4-only", 0}, true},
+		{reply{"", 0}, false},
+		{reply{"ipv4-only", 1}, false},
+		{reply{"unexpected", 0}, false},
+	} {
+		replies <- tc.reply
+		if f.IPv4Only(ctx) != tc.only {
+			t.Fatalf("unexpected IPv4-only detection for %+v", tc)
+		}
+		select {
+		case command := <-transcript:
+			if !strings.Contains(command, "ip -6 route show default") || !strings.Contains(command, "ip -6 -o addr show scope global") || strings.Contains(command, "sudo") {
+				t.Fatal("unexpected VPS capability check")
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 	}
 }
 
