@@ -15,11 +15,13 @@
   <a href="https://github.com/Def01d/SorryRKN/releases">Релизы</a>
 </p>
 
-## Android 1.3.1 и Windows 1.9.3
+## Android 1.4.0, Windows 1.9.4 и macOS 1.1.0
 
-На VPS без маршрута и глобального адреса IPv6 Windows-клиент в режиме «Мираж и HTTPS-реле через SSH» теперь запрашивает для сайтов только доступные IPv4-адреса. Проверка выполняется при подключении. Настройки браузера и Windows сохраняются.
-
-Исправлены установка служб на systemd 249 и зависание при остановке «Миража». Если прямое соединение нестабильно, в Windows откройте «Свой сервер», включите **«Мираж и HTTPS-реле через SSH»** и сохраните настройки. [Настройка и условия подключения](docs/VPN.md)
+Комплексное обновление стабильности сайтов, онлайн-игр и собственных VPS на всех трёх платформах:
+- **Защита от зависаний на IPv4-only VPS и сетях операторов:** подавление `AAAA` (`NOERROR`) и мгновенный сброс недоступных IPv6-соединений (`2000::/3`) теперь включены по умолчанию во всех режимах VPN (Windows, Android и macOS), а не только при маршруте через SSH
+- **SRKN-Mirage v1.1.0 и серверные протоколы:** автоматический переход на нейтральный SNI `ya.ru` (также для `Hysteria2`), автовосстановление сброшенных каналов, защита `UDP ASSOCIATE` для игр без смены NAT-порта, пул параллельных SSH-соединений в Windows против лимита `MaxSessions 10` и поддержка умного серверного обхода `403`/IPv6 через локальный SOCKS5
+- **Онлайн-игры и мобильные сети:** на `UDP:443` блокируется только браузерный `QUIC`, а игровые протоколы, `Hysteria2` и `Shadowsocks 2022` работают без ограничений; на Android `1.4.0` все протоколы объединены под маршрутизатором `Xray` с DNS `UseIPv4`, бесшовным переключением `Wi-Fi ↔ LTE` и автопереподключением
+- **macOS 1.1.0 с Kill Switch:** нативное SwiftUI-приложение с постоянной системной службой `LaunchDaemon`, ядром `PF Firewall`, выбором приложений для Kill Switch и строгой проверкой отсутствия утечки реального IP-адреса
 
 - **Исключения приложений (Android и Windows):** выбирайте установленные приложения на телефоне или запущенные сейчас на ПК программы (а также ввод `.exe` вручную), чтобы пускать их трафик напрямую мимо VPN и локальных обходов:
   - **Android** `VpnService.Builder.addDisallowedApplication` для обоих режимов (локальный обход DPI/Гео-DNS и VPN «Свой сервер / Подписки») с поиском, фильтром системных приложений и применением без переподключения вручную.
@@ -32,9 +34,10 @@
 
 | Платформа | Версия | Скачать | Требования |
 | --- | --- | --- | --- |
-| **Android** | **1.3.1** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.3.1/android/SorryRKN-Android-1.3.1.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
-| **Windows** | **1.9.3** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
-| **Windows Portable** | **1.9.3** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
+| **Android** | **1.4.0** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.0/android/SorryRKN-Android-1.4.0.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
+| **Windows** | **1.9.4** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
+| **Windows Portable** | **1.9.4** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
+| **macOS (Apple Silicon)** | **1.1.0** | [**Скачать DMG**](https://github.com/Def01d/SorryRKN/releases/download/macos-v1.1.0/SorryRKN-macOS-arm64.dmg) | macOS 13.0+, Apple Silicon (M1–M4); встроенный Kill Switch |
 
 [Что изменилось](CHANGELOG.md) · [Контрольные суммы Android](android/SHA256SUMS.txt) · [Контрольные суммы Windows](windows/SHA256SUMS.txt)
 
