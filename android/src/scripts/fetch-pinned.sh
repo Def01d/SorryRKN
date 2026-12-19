@@ -10,4 +10,8 @@ if ! curl -fSsL --proto '=https' --proto-redir '=https' --connect-timeout 15 --m
     [[ "$asset" == https://api.github.com/repos/*/releases/assets/* ]] || exit 1
     curl -fSsL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 -H 'Accept: application/octet-stream' "$asset" -o "$dest"
 fi
-printf '%s  %s\n' "$hash" "$dest" | sha256sum --check --status
+if command -v sha256sum >/dev/null 2>&1 && sha256sum --version >/dev/null 2>&1; then
+    printf '%s  %s\n' "$hash" "$dest" | sha256sum --check --status
+else
+    printf '%s  %s\n' "$hash" "$dest" | shasum -a 256 -c >/dev/null
+fi

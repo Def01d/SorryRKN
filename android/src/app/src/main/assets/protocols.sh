@@ -106,6 +106,13 @@ ensure_singbox() {
     rm -rf -- "$dl_tmp"
 }
 
+tune_kernel() {
+    sysctl -w net.core.rmem_max=16777216 net.core.wmem_max=16777216 \
+        net.core.rmem_default=2097152 net.core.wmem_default=2097152 \
+        net.ipv4.tcp_mtu_probing=1 >/dev/null 2>&1 || true
+    sysctl -w net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr >/dev/null 2>&1 || true
+}
+
 write_singbox_unit() {
     u=$1; desc=$2; state=$3; fwtcp=$4; fwudp=$5; tag=$6
     fwscript=$state/firewall.sh
@@ -207,14 +214,21 @@ hy2_on() {
     if ! systemctl is-active --quiet "$hy2_unit" && ss -Hlu 'sport = :8443' | grep -q .; then
         die "UDP port 8443 is occupied."
     fi
+    tune_kernel
     ensure_singbox
     owned_dir "$hy2_state" 700
     tmp=$(mktemp -d "$hy2_state/.stage-XXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
+    regen_cert=0
     if [ ! -s "$hy2_state/cert.pem" ] || [ ! -s "$hy2_state/key.pem" ]; then
+        regen_cert=1
+    elif [ -s "$hy2_state/meta.json" ] && grep -Fq '"edge.cloudflare.com"' "$hy2_state/meta.json"; then
+        regen_cert=1
+    fi
+    if [ "$regen_cert" = 1 ]; then
         openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/key.pem" 2>/dev/null
         openssl req -new -x509 -days 3650 -key "$tmp/key.pem" -out "$tmp/cert.pem" \
-            -subj "/CN=edge.cloudflare.com" -addext "subjectAltName=DNS:edge.cloudflare.com" 2>/dev/null
+            -subj "/CN=ya.ru" -addext "subjectAltName=DNS:ya.ru" 2>/dev/null
         mv -f "$tmp/cert.pem" "$hy2_state/cert.pem"
         mv -f "$tmp/key.pem" "$hy2_state/key.pem"
     fi
@@ -227,13 +241,29 @@ cert_hex, spki_b64, cfg_out = sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4]
 meta_path = st / 'meta.json'
 if meta_path.exists():
     meta = json.loads(meta_path.read_text())
+    if meta.get('sni') in ('', 'edge.cloudflare.com', 'www.cloudflare.com'):
+        meta['sni'] = 'ya.ru'
 else:
-    meta = dict(password=secrets.token_urlsafe(24), obfs=secrets.token_urlsafe(18), sni='edge.cloudflare.com')
+    meta = dict(password=secrets.token_urlsafe(24), obfs=secrets.token_urlsafe(18), sni='ya.ru')
 meta['cert_hex'] = cert_hex
 meta['spki_b64'] = spki_b64
 meta_path.write_text(json.dumps(meta))
 cert_pem = (st / 'cert.pem').read_text()
 key_pem = (st / 'key.pem').read_text()
+outbounds = [dict(type='direct', tag='exit')]
+rules = [
+    dict(action='resolve', server='local', strategy='prefer_ipv4'),
+    dict(ip_is_private=True, action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
+]
+warp_cfg = pathlib.Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w = json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks', tag='warp', server='127.0.0.1', server_port=int(w.get('socks_port', 40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']), action='route', outbound='warp'))
+    if w.get('ipv6', True):
+        rules.append(dict(ip_cidr=['2000::/3'], action='route', outbound='warp'))
 cfg = dict(
     log=dict(level='warn'),
     inbounds=[dict(
@@ -242,13 +272,9 @@ cfg = dict(
         users=[dict(name='owner', password=meta['password'])],
         tls=dict(enabled=True, certificate=[cert_pem], key=[key_pem]),
     )],
-    outbounds=[dict(type='direct', tag='exit')],
+    outbounds=outbounds,
     dns=dict(servers=[dict(type='local', tag='local')], final='local'),
-    route=dict(final='exit', default_domain_resolver='local', rules=[
-        dict(action='resolve', server='local', strategy='prefer_ipv4'),
-        dict(ip_is_private=True, action='reject'),
-        dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
-    ]),
+    route=dict(final='exit', default_domain_resolver='local', rules=rules),
 )
 cfg_out.write_text(json.dumps(cfg))
 PY
@@ -286,6 +312,7 @@ grpc_on() {
     if ! systemctl is-active --quiet "$grpc_unit" && ss -Hlt 'sport = :2053' | grep -q .; then
         die "TCP port 2053 is occupied."
     fi
+    tune_kernel
     ensure_singbox
     owned_dir "$grpc_state" 700
     tmp=$(mktemp -d "$grpc_state/.stage-XXXXXX")
@@ -309,6 +336,20 @@ else:
                  service='srkn_' + secrets.token_hex(4), devices={})
 ident['devices'].setdefault(dev, dict(uuid=str(uuid.uuid4()), sid=secrets.token_hex(8)))
 ip.write_text(json.dumps(ident))
+outbounds = [dict(type='direct', tag='exit')]
+rules = [
+    dict(action='resolve', server='local', strategy='prefer_ipv4'),
+    dict(ip_is_private=True, action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
+]
+warp_cfg = pathlib.Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w = json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks', tag='warp', server='127.0.0.1', server_port=int(w.get('socks_port', 40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']), action='route', outbound='warp'))
+    if w.get('ipv6', True):
+        rules.append(dict(ip_cidr=['2000::/3'], action='route', outbound='warp'))
 cfg = dict(
     log=dict(level='warn'),
     inbounds=[dict(
@@ -322,13 +363,9 @@ cfg = dict(
             short_id=[p['sid'] for p in ident['devices'].values()],
         )),
     )],
-    outbounds=[dict(type='direct', tag='exit')],
+    outbounds=outbounds,
     dns=dict(servers=[dict(type='local', tag='local')], final='local'),
-    route=dict(final='exit', default_domain_resolver='local', rules=[
-        dict(action='resolve', server='local', strategy='prefer_ipv4'),
-        dict(ip_is_private=True, action='reject'),
-        dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
-    ]),
+    route=dict(final='exit', default_domain_resolver='local', rules=rules),
 )
 cfg_out.write_text(json.dumps(cfg))
 PY
@@ -359,6 +396,7 @@ ss2022_on() {
     if ! systemctl is-active --quiet "$ss_unit" && ss -Hltu 'sport = :2083' | grep -q .; then
         die "Port 2083 is occupied."
     fi
+    tune_kernel
     ensure_singbox
     owned_dir "$ss_state" 700
     tmp=$(mktemp -d "$ss_state/.stage-XXXXXX")
@@ -372,17 +410,27 @@ if mp.exists():
 else:
     m = dict(method='2022-blake3-aes-256-gcm', password=base64.b64encode(os.urandom(32)).decode())
     mp.write_text(json.dumps(m))
+outbounds = [dict(type='direct', tag='exit')]
+rules = [
+    dict(action='resolve', server='local', strategy='prefer_ipv4'),
+    dict(ip_is_private=True, action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
+]
+warp_cfg = pathlib.Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w = json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks', tag='warp', server='127.0.0.1', server_port=int(w.get('socks_port', 40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']), action='route', outbound='warp'))
+    if w.get('ipv6', True):
+        rules.append(dict(ip_cidr=['2000::/3'], action='route', outbound='warp'))
 cfg = dict(
     log=dict(level='warn'),
     inbounds=[dict(type='shadowsocks', tag='ss-in', listen='::', listen_port=2083,
                    method=m['method'], password=m['password'])],
-    outbounds=[dict(type='direct', tag='exit')],
+    outbounds=outbounds,
     dns=dict(servers=[dict(type='local', tag='local')], final='local'),
-    route=dict(final='exit', default_domain_resolver='local', rules=[
-        dict(action='resolve', server='local', strategy='prefer_ipv4'),
-        dict(ip_is_private=True, action='reject'),
-        dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
-    ]),
+    route=dict(final='exit', default_domain_resolver='local', rules=rules),
 )
 cfg_out.write_text(json.dumps(cfg))
 PY
@@ -425,17 +473,27 @@ if mp.exists():
 else:
     m = dict(user='srkn_' + secrets.token_hex(4), password=secrets.token_urlsafe(24))
     mp.write_text(json.dumps(m))
+outbounds = [dict(type='direct', tag='exit')]
+rules = [
+    dict(action='resolve', server='local', strategy='prefer_ipv4'),
+    dict(ip_is_private=True, action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
+]
+warp_cfg = pathlib.Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w = json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks', tag='warp', server='127.0.0.1', server_port=int(w.get('socks_port', 40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']), action='route', outbound='warp'))
+    if w.get('ipv6', True):
+        rules.append(dict(ip_cidr=['2000::/3'], action='route', outbound='warp'))
 cfg = dict(
     log=dict(level='warn'),
     inbounds=[dict(type='socks', tag='socks-pub-in', listen='::', listen_port=10808,
                    users=[dict(username=m['user'], password=m['password'])])],
-    outbounds=[dict(type='direct', tag='exit')],
+    outbounds=outbounds,
     dns=dict(servers=[dict(type='local', tag='local')], final='local'),
-    route=dict(final='exit', default_domain_resolver='local', rules=[
-        dict(action='resolve', server='local', strategy='prefer_ipv4'),
-        dict(ip_is_private=True, action='reject'),
-        dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'], action='reject'),
-    ]),
+    route=dict(final='exit', default_domain_resolver='local', rules=rules),
 )
 cfg_out.write_text(json.dumps(cfg))
 PY
@@ -457,7 +515,7 @@ purge_single() {
 }
 
 purge_all() {
-    for u in sorryrkn-https.service sorryrkn-relay.service sorryrkn-proxy.service sorryrkn-reality.service sorryrkn-mirage.service sorryrkn-hy2.service sorryrkn-grpc.service sorryrkn-ss2022.service sorryrkn-socks-pub.service; do
+    for u in sorryrkn-https.service sorryrkn-relay.service sorryrkn-proxy.service sorryrkn-reality.service sorryrkn-mirage.service sorryrkn-hy2.service sorryrkn-grpc.service sorryrkn-ss2022.service sorryrkn-socks-pub.service sorryrkn-warp.service; do
         systemctl disable --now "$u" >/dev/null 2>&1 || true
         rm -f "$units/$u"
     done

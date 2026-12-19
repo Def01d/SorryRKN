@@ -24,6 +24,9 @@ func runServerCmd(args []string) error {
 	secretFile := fs.String("secret-file", "", "path to 32-byte PSK file (base64url/hex)")
 	secretVal := fs.String("secret", os.Getenv("MIRAGE_SECRET"), "PSK (base64url/hex)")
 	chaff := fs.Bool("chaff", true, "enable obfuscation chaff padding")
+	warpSocks := fs.String("warp-socks", os.Getenv("MIRAGE_WARP_SOCKS"), "optional local SOCKS5 proxy for geo/403/IPv6 detour (e.g. 127.0.0.1:40000)")
+	warpDomains := fs.String("warp-domains", os.Getenv("MIRAGE_WARP_DOMAINS"), "comma-separated domain suffixes routed via --warp-socks")
+	warpIPv6 := fs.Bool("warp-ipv6", false, "route unreachable IPv6 destinations via --warp-socks")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -44,6 +47,15 @@ func runServerCmd(args []string) error {
 		return err
 	}
 
+	var domainsList []string
+	if strings.TrimSpace(*warpDomains) != "" {
+		for _, part := range strings.Split(*warpDomains, ",") {
+			if d := strings.TrimSpace(part); d != "" {
+				domainsList = append(domainsList, d)
+			}
+		}
+	}
+
 	srv, err := mirage.NewServer(mirage.ServerConfig{
 		ListenAddr:          *listen,
 		Secret:              secret,
@@ -51,6 +63,9 @@ func runServerCmd(args []string) error {
 		KeyFile:             *keyFile,
 		Chaff:               *chaff,
 		AllowPrivateTargets: false,
+		WarpSOCKSAddr:       *warpSocks,
+		WarpDomains:         domainsList,
+		WarpForIPv6:         *warpIPv6,
 	})
 	if err != nil {
 		return err
@@ -62,7 +77,7 @@ func runServerCmd(args []string) error {
 
 func runKeygenCmd(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
-	cn := fs.String("cn", "edge-telemetry.local", "certificate CommonName / SNI hint")
+	cn := fs.String("cn", "ya.ru", "certificate CommonName / SNI hint")
 	outDir := fs.String("out-dir", "", "optional directory to write cert.pem, key.pem, secret, pin")
 	if err := fs.Parse(args); err != nil {
 		return err

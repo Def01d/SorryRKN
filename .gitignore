@@ -7,3 +7,4 @@
 *.p12
 *.dpapi
 *.key-backup.json
+.DS_Store

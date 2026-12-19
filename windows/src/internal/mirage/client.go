@@ -52,6 +52,24 @@ type Client struct {
 	wg sync.WaitGroup
 }
 
+const defaultDecoySNI = "ya.ru"
+
+func isPlaceholderHost(host string) bool {
+	s := strings.ToLower(strings.TrimSpace(host))
+	return s == "" ||
+		net.ParseIP(s) != nil ||
+		strings.HasSuffix(s, ".local") ||
+		s == "sorryrkn.invalid"
+}
+
+func effectiveCarrierSNI(configured string) string {
+	s := strings.TrimSpace(configured)
+	if isPlaceholderHost(s) {
+		return defaultDecoySNI
+	}
+	return s
+}
+
 // NewClient constructs a Client for cfg.
 func NewClient(cfg *ClientConfig) (*Client, error) {
 	if cfg == nil {
@@ -64,12 +82,11 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 	if copyCfg.ListenAddr == "" {
 		copyCfg.ListenAddr = "127.0.0.1:0"
 	}
-	if copyCfg.CoverHost == "" {
-		if copyCfg.SNI != "" {
-			copyCfg.CoverHost = copyCfg.SNI
-		} else {
-			copyCfg.CoverHost = copyCfg.ServerHost
-		}
+	copyCfg.SNI = effectiveCarrierSNI(copyCfg.SNI)
+	if isPlaceholderHost(copyCfg.CoverHost) {
+		copyCfg.CoverHost = copyCfg.SNI
+	} else {
+		copyCfg.CoverHost = strings.TrimSpace(copyCfg.CoverHost)
 	}
 	if copyCfg.Fingerprint == "" {
 		copyCfg.Fingerprint = "chrome"
@@ -572,6 +589,16 @@ func (c *Client) handleSOCKS5(conn net.Conn) {
 			return
 		}
 		stream, err := carrier.DialStream(dialCtx, atyp, host, port)
+		if err != nil {
+			select {
+			case <-carrier.Done():
+				// Stale carrier dropped mid-open: dial a fresh carrier once.
+				if fresh, ferr := c.acquireCarrier(dialCtx); ferr == nil {
+					stream, err = fresh.DialStream(dialCtx, atyp, host, port)
+				}
+			default:
+			}
+		}
 		cancel()
 		if err != nil {
 			_, _ = conn.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
@@ -584,7 +611,9 @@ func (c *Client) handleSOCKS5(conn net.Conn) {
 		relayDuplex(conn, stream)
 
 	case 0x03: // UDP ASSOCIATE
-		carrier, err := c.acquireCarrier(c.ctx)
+		dialCtx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+		carrier, err := c.acquireCarrier(dialCtx)
+		cancel()
 		if err != nil {
 			_, _ = conn.Write([]byte{0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 			return
@@ -623,7 +652,7 @@ func (c *Client) authenticateSOCKS5UserPass(conn net.Conn) bool {
 	return err == nil
 }
 
-func (c *Client) handleSOCKS5UDP(ctrl net.Conn, carrier *muxCarrier) {
+func (c *Client) handleSOCKS5UDP(ctrl net.Conn, initialCarrier *muxCarrier) {
 	udpConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {
 		_, _ = ctrl.Write([]byte{0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
@@ -642,10 +671,12 @@ func (c *Client) handleSOCKS5UDP(ctrl net.Conn, carrier *muxCarrier) {
 
 	var peerMu sync.Mutex
 	var clientPeer *net.UDPAddr
+	var lastPacketAt time.Time
 
-	_, sendUDP, closeUDP := carrier.OpenClientUDP(func(atyp byte, host string, port uint16, data []byte) {
+	onReply := func(atyp byte, host string, port uint16, data []byte) {
 		peerMu.Lock()
 		dst := clientPeer
+		lastPacketAt = time.Now()
 		peerMu.Unlock()
 		if dst == nil {
 			return
@@ -659,8 +690,65 @@ func (c *Client) handleSOCKS5UDP(ctrl net.Conn, carrier *muxCarrier) {
 		copy(pkt[3:], addrBytes)
 		copy(pkt[3+len(addrBytes):], data)
 		_, _ = udpConn.WriteToUDP(pkt, dst)
-	})
-	defer closeUDP()
+	}
+
+	var bindMu sync.Mutex
+	var curCarrier *muxCarrier
+	var sendUDP func(atyp byte, host string, port uint16, data []byte) error
+	var closeUDP func()
+
+	bindLocked := func(next *muxCarrier) {
+		if closeUDP != nil {
+			closeUDP()
+			closeUDP = nil
+		}
+		curCarrier = next
+		sendUDP = nil
+		if next != nil {
+			_, sendUDP, closeUDP = next.OpenClientUDP(onReply)
+		}
+	}
+
+	bindMu.Lock()
+	bindLocked(initialCarrier)
+	bindMu.Unlock()
+
+	defer func() {
+		bindMu.Lock()
+		bindLocked(nil)
+		bindMu.Unlock()
+	}()
+
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+
+	// Reap retired carrier once UDP has been idle for >= 30s so retired carriers never leak,
+	// while keeping active games pinned to the same VPS UDP NAT port during live play.
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-doneCh:
+				return
+			case <-c.ctx.Done():
+				_ = udpConn.Close()
+				return
+			case <-ticker.C:
+				peerMu.Lock()
+				idle := lastPacketAt.IsZero() || time.Since(lastPacketAt) >= 30*time.Second
+				peerMu.Unlock()
+				if !idle {
+					continue
+				}
+				bindMu.Lock()
+				if curCarrier != nil && curCarrier.IsRetired() {
+					bindLocked(nil)
+				}
+				bindMu.Unlock()
+			}
+		}
+	}()
 
 	// Monitor TCP control connection closure (RFC 1928).
 	go func() {
@@ -672,6 +760,56 @@ func (c *Client) handleSOCKS5UDP(ctrl net.Conn, carrier *muxCarrier) {
 			}
 		}
 	}()
+
+	ensureSend := func(atyp byte, host string, port uint16, payload []byte) {
+		for attempt := 0; attempt < 2; attempt++ {
+			bindMu.Lock()
+			mc := curCarrier
+			fn := sendUDP
+			dead := mc == nil
+			if !dead {
+				select {
+				case <-mc.Done():
+					dead = true
+				default:
+				}
+			}
+			if dead {
+				bindLocked(nil)
+				fn = nil
+			}
+			bindMu.Unlock()
+
+			if fn == nil {
+				dialCtx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+				fresh, err := c.acquireCarrier(dialCtx)
+				cancel()
+				if err != nil {
+					return
+				}
+				bindMu.Lock()
+				if curCarrier == nil {
+					bindLocked(fresh)
+				}
+				fn = sendUDP
+				bindMu.Unlock()
+				if fn == nil {
+					return
+				}
+			}
+
+			err := fn(atyp, host, port, payload)
+			if err == nil || errors.Is(err, ErrFrameTooLarge) {
+				return
+			}
+			// Carrier write failed: unbind and retry once on a fresh carrier.
+			bindMu.Lock()
+			if curCarrier == mc {
+				bindLocked(nil)
+			}
+			bindMu.Unlock()
+		}
+	}
 
 	buf := make([]byte, 65535)
 	for {
@@ -686,15 +824,18 @@ func (c *Client) handleSOCKS5UDP(ctrl net.Conn, carrier *muxCarrier) {
 		if err != nil {
 			continue
 		}
+		payloadLen := n - (3 + used)
+		if payloadLen > MaxUDPPayload {
+			continue // Drop oversized datagram without tearing down UDP ASSOCIATE.
+		}
 		peerMu.Lock()
 		clientPeer = src
+		lastPacketAt = time.Now()
 		peerMu.Unlock()
 
-		payload := make([]byte, n-(3+used))
+		payload := make([]byte, payloadLen)
 		copy(payload, buf[3+used:n])
-		if err := sendUDP(atyp, host, port, payload); err != nil {
-			return
-		}
+		ensureSend(atyp, host, port, payload)
 	}
 }
 

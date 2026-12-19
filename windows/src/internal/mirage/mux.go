@@ -46,9 +46,10 @@ type muxCarrier struct {
 }
 
 type serverUDPSlot struct {
-	handler udpHandler
-	ch      chan wireFrame
-	closed  atomic.Bool
+	handler    udpHandler
+	ch         chan wireFrame
+	lastActive atomic.Int64
+	closed     atomic.Bool
 }
 
 func newMuxCarrier(parent context.Context, codec *wireCodec, isClient bool, hooks carrierHooks, chaff bool, onDrain func()) *muxCarrier {
@@ -391,43 +392,83 @@ func (c *muxCarrier) serveServerTCP(s *muxStream, openFrame wireFrame) {
 }
 
 func (c *muxCarrier) handleServerUDP(f wireFrame) {
+	nowNano := time.Now().UnixNano()
 	c.streamsMu.Lock()
 	slot := c.udpServer[f.StreamID]
 	if slot == nil && c.ctx.Err() == nil {
+		streamID := f.StreamID
+		var createdSlot *serverUDPSlot
 		replyFn := func(atyp byte, host string, port uint16, data []byte) error {
+			if createdSlot != nil {
+				createdSlot.lastActive.Store(time.Now().UnixNano())
+			}
 			return c.codec.WriteFrame(wireFrame{
 				Type:     FrameUDP,
-				StreamID: f.StreamID,
+				StreamID: streamID,
 				AddrType: atyp,
 				Host:     host,
 				Port:     port,
 				Data:     data,
 			})
 		}
-		h, err := c.hooks.OpenUDP(c.ctx, f.StreamID, replyFn)
+		h, err := c.hooks.OpenUDP(c.ctx, streamID, replyFn)
 		if err == nil {
 			slot = &serverUDPSlot{
 				handler: h,
-				ch:      make(chan wireFrame, 64),
+				ch:      make(chan wireFrame, 512),
 			}
-			c.udpServer[f.StreamID] = slot
+			slot.lastActive.Store(nowNano)
+			createdSlot = slot
+			c.udpServer[streamID] = slot
 			c.activeCount.Add(1)
 			c.wg.Add(1)
-			go func(id uint32, sl *serverUDPSlot) {
-				defer c.wg.Done()
-				for pkt := range sl.ch {
-					_ = sl.handler.Send(pkt.AddrType, pkt.Host, pkt.Port, pkt.Data)
-				}
-			}(f.StreamID, slot)
+			go c.runServerUDPSlot(streamID, slot)
 		}
 	}
 	c.streamsMu.Unlock()
 
 	if slot != nil && !slot.closed.Load() {
+		slot.lastActive.Store(nowNano)
 		select {
 		case slot.ch <- f:
 		default:
-			// Drop under burst rather than blocking the carrier read loop.
+			// Drop under extreme burst rather than blocking the carrier read loop.
+		}
+	}
+}
+
+func (c *muxCarrier) runServerUDPSlot(id uint32, sl *serverUDPSlot) {
+	defer c.wg.Done()
+	const idleTimeout = 3 * time.Minute
+	ticker := time.NewTicker(45 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case pkt, ok := <-sl.ch:
+			if !ok {
+				return
+			}
+			sl.lastActive.Store(time.Now().UnixNano())
+			_ = sl.handler.Send(pkt.AddrType, pkt.Host, pkt.Port, pkt.Data)
+		case <-ticker.C:
+			last := time.Unix(0, sl.lastActive.Load())
+			if time.Since(last) < idleTimeout {
+				continue
+			}
+			c.streamsMu.Lock()
+			cur := c.udpServer[id]
+			if cur == sl {
+				delete(c.udpServer, id)
+				c.activeCount.Add(-1)
+			}
+			c.streamsMu.Unlock()
+			if cur == sl {
+				sl.closed.Store(true)
+				_ = sl.handler.Close()
+				return
+			}
+		case <-c.ctx.Done():
+			return
 		}
 	}
 }
@@ -443,7 +484,7 @@ func (c *muxCarrier) chaffLoop() {
 			return
 		case <-timer.C:
 		}
-		if c.retired.Load() || c.ActiveCount() == 0 {
+		if c.ActiveCount() == 0 {
 			continue
 		}
 		size := randIntRange(32, 160)

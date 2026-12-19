@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -533,4 +534,280 @@ func dialSOCKS5Connect(socksAddr, user, pass, host string, port uint16) (net.Con
 		_, _ = io.ReadFull(c, d[:])
 	}
 	return c, nil
+}
+
+func TestEffectiveCarrierSNIReplacesLocalPlaceholder(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", defaultDecoySNI},
+		{"edge-telemetry.local", defaultDecoySNI},
+		{"EDGE-TELEMETRY.LOCAL", defaultDecoySNI},
+		{"sorryrkn.invalid", defaultDecoySNI},
+		{"149.33.55.230", defaultDecoySNI},
+		{"vk.com", "vk.com"},
+		{"edge.example.org", "edge.example.org"},
+	}
+	for _, tc := range cases {
+		if got := effectiveCarrierSNI(tc.in); got != tc.want {
+			t.Errorf("effectiveCarrierSNI(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	_, baseCfg, _ := startTestServer(t, true)
+	baseCfg.SNI = "edge-telemetry.local"
+	baseCfg.CoverHost = "edge-telemetry.local"
+	cli, err := NewClient(baseCfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if cli.cfg.SNI != defaultDecoySNI || cli.cfg.CoverHost != defaultDecoySNI {
+		t.Fatalf("expected NewClient to upgrade placeholder SNI & CoverHost to %q, got sni=%q cover=%q",
+			defaultDecoySNI, cli.cfg.SNI, cli.cfg.CoverHost)
+	}
+}
+
+func TestServerCloseTerminatesActiveCarrierImmediately(t *testing.T) {
+	srv, cfg, _ := startTestServer(t, true)
+	cli, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	socksAddr, err := cli.Start(context.Background())
+	if err != nil {
+		t.Fatalf("Client.Start: %v", err)
+	}
+	defer func() { _ = cli.Close() }()
+
+	// Hold an open TCP upstream stream across the Mirage carrier.
+	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	defer func() { _ = upstreamLn.Close() }()
+	go func() {
+		c, aerr := upstreamLn.Accept()
+		if aerr == nil {
+			defer func() { _ = c.Close() }()
+			_, _ = io.Copy(io.Discard, c)
+		}
+	}()
+	_, portStr, _ := net.SplitHostPort(upstreamLn.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	streamConn, err := dialSOCKS5Connect(socksAddr, "", "", "127.0.0.1", uint16(port))
+	if err != nil {
+		t.Fatalf("dialSOCKS5Connect: %v", err)
+	}
+	defer func() { _ = streamConn.Close() }()
+
+	done := make(chan struct{})
+	go func() {
+		_ = srv.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("Server.Close() hung while active carrier connection was open")
+	}
+}
+
+func TestConnectAndUDPRecoverFromDroppedCarrierAndOversizedDatagram(t *testing.T) {
+	_, cfg, _ := startTestServer(t, true)
+	cli, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	socksAddr, err := cli.Start(context.Background())
+	if err != nil {
+		t.Fatalf("Client.Start: %v", err)
+	}
+	defer func() { _ = cli.Close() }()
+
+	echoConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatalf("ListenUDP: %v", err)
+	}
+	defer func() { _ = echoConn.Close() }()
+	go func() {
+		buf := make([]byte, 65535)
+		for {
+			n, addr, rerr := echoConn.ReadFromUDP(buf)
+			if rerr != nil {
+				return
+			}
+			_, _ = echoConn.WriteToUDP(append([]byte("OK:"), buf[:n]...), addr)
+		}
+	}()
+
+	ctrl, err := net.DialTimeout("tcp", socksAddr, 5*time.Second)
+	if err != nil {
+		t.Fatalf("dial SOCKS5: %v", err)
+	}
+	defer func() { _ = ctrl.Close() }()
+	_, _ = ctrl.Write([]byte{0x05, 0x01, 0x00})
+	var authRep [2]byte
+	if _, err := io.ReadFull(ctrl, authRep[:]); err != nil || authRep[1] != 0x00 {
+		t.Fatalf("auth reply: %v %x", err, authRep)
+	}
+	_, _ = ctrl.Write([]byte{0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+	var rep [10]byte
+	if _, err := io.ReadFull(ctrl, rep[:]); err != nil || rep[1] != 0x00 {
+		t.Fatalf("udp associate reply: %v %x", err, rep)
+	}
+	relayPort := int(binary.BigEndian.Uint16(rep[8:10]))
+	uc, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IP(rep[4:8]), Port: relayPort})
+	if err != nil {
+		t.Fatalf("DialUDP relay: %v", err)
+	}
+	defer func() { _ = uc.Close() }()
+	echoAddr := echoConn.LocalAddr().(*net.UDPAddr)
+
+	buildUDPPkt := func(payload []byte) []byte {
+		pkt := make([]byte, 10+len(payload))
+		pkt[3] = 0x01
+		copy(pkt[4:8], echoAddr.IP.To4())
+		binary.BigEndian.PutUint16(pkt[8:10], uint16(echoAddr.Port))
+		copy(pkt[10:], payload)
+		return pkt
+	}
+
+	// 1. Send an oversized 16.2 KiB datagram (exceeds MaxUDPPayload on Linux/Windows; Darwin caps sendto at maxdgram=9216).
+	if _, err := uc.Write(buildUDPPkt(bytes.Repeat([]byte("X"), MaxUDPPayload+64))); err != nil && !errors.Is(err, syscall.EMSGSIZE) {
+		t.Fatalf("oversized write: %v", err)
+	}
+
+	// Verify codec-level ErrFrameTooLarge never corrupts AEAD sequence state on active carrier.
+	activeCarrier, err := cli.acquireCarrier(context.Background())
+	if err != nil {
+		t.Fatalf("acquireCarrier: %v", err)
+	}
+	_, directSend, directClose := activeCarrier.OpenClientUDP(func(byte, string, uint16, []byte) {})
+	if ferr := directSend(AddrIPv4, "127.0.0.1", uint16(echoAddr.Port), make([]byte, MaxFrameBody)); !errors.Is(ferr, ErrFrameTooLarge) {
+		t.Fatalf("expected ErrFrameTooLarge, got: %v", ferr)
+	}
+	directClose()
+
+	// 2. Forcibly kill the active muxCarrier underneath the client!
+	cli.poolMu.Lock()
+	if cli.active != nil {
+		_ = cli.active.mux.Close()
+	}
+	cli.poolMu.Unlock()
+
+	// 3. Subsequent normal UDP packet on the SAME UDP ASSOCIATE must rebind to a fresh carrier and succeed!
+	if _, err := uc.Write(buildUDPPkt([]byte("after-drop"))); err != nil {
+		t.Fatalf("UDP write after carrier drop: %v", err)
+	}
+	_ = uc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	rbuf := make([]byte, 2048)
+	n, err := uc.Read(rbuf)
+	if err != nil {
+		t.Fatalf("UDP read after carrier drop: %v", err)
+	}
+	if n <= 10 || string(rbuf[10:n]) != "OK:after-drop" {
+		t.Fatalf("unexpected UDP payload after recovery: %q", string(rbuf[10:n]))
+	}
+}
+
+func TestServerWarpDomainDetour(t *testing.T) {
+	// Start a minimal mock SOCKS5 server representing local WARP (127.0.0.1:40000).
+	warpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen warp: %v", err)
+	}
+	defer func() { _ = warpLn.Close() }()
+
+	var warpHits sync.WaitGroup
+	warpHits.Add(1)
+	var hitOnce sync.Once
+	go func() {
+		for {
+			c, aerr := warpLn.Accept()
+			if aerr != nil {
+				return
+			}
+			go func(nc net.Conn) {
+				defer func() { _ = nc.Close() }()
+				var g [3]byte
+				if _, err := io.ReadFull(nc, g[:]); err != nil {
+					return
+				}
+				_, _ = nc.Write([]byte{0x05, 0x00})
+				var rh [4]byte
+				if _, err := io.ReadFull(nc, rh[:]); err != nil {
+					return
+				}
+				_, _, err := readSOCKSAddr(nc, rh[3])
+				if err != nil {
+					return
+				}
+				hitOnce.Do(func() { warpHits.Done() })
+				_, _ = nc.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 80})
+				_, _ = io.WriteString(nc, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nVIA_WARP!")
+			}(c)
+		}
+	}()
+
+	secB64, pinHex, certPEM, keyPEM, err := GenerateCredentials("ya.ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, _ := DecodeSecret(secB64)
+	pin, _, _ := DecodePin(pinHex)
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:          "127.0.0.1:0",
+		Secret:              sec,
+		CertPEM:             certPEM,
+		KeyPEM:              keyPEM,
+		AllowPrivateTargets: true,
+		WarpSOCKSAddr:       warpLn.Addr().String(),
+		WarpDomains:         []string{"localhost"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := srv.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close() }()
+
+	_, portStr, _ := net.SplitHostPort(addr)
+	portNum, _ := strconv.Atoi(portStr)
+	cli, err := NewClient(&ClientConfig{
+		ServerHost: "127.0.0.1",
+		ServerPort: uint16(portNum),
+		SNI:        "ya.ru",
+		PinSHA256:  pin,
+		PinHex:     pinHex,
+		Secret:     sec,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	socksAddr, err := cli.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cli.Close() }()
+
+	c, err := dialSOCKS5Connect(socksAddr, "", "", "localhost", 443)
+	if err != nil {
+		t.Fatalf("dialSOCKS5Connect via WARP detour: %v", err)
+	}
+	defer func() { _ = c.Close() }()
+	_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatalf("ReadResponse: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "VIA_WARP!" {
+		t.Fatalf("expected response from WARP SOCKS detour, got %q", string(body))
+	}
+	warpHits.Wait()
 }

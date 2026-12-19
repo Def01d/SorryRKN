@@ -107,8 +107,8 @@ tmp=$(mktemp -d "$state/.stage-XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 version=1.14.4
 case "$(uname -m)" in
-    x86_64) arch=amd64; hash=699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968;;
-    aarch64|arm64) arch=arm64; hash=436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26;;
+    x86_64|amd64) arch=amd64; hash=699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968;;
+    aarch64|arm64) arch=arm64; hash=436441f7f5ab17078e2f0a5bd12be1618d8d6b235f398b66418b15f5e534a90d;;
     *) die "REALITY setup supports amd64 and arm64 Linux.";;
 esac
 engine=$lib/sing-box-$version
@@ -146,7 +146,7 @@ else:
     if custom.exists():
         options.append(json.loads(custom.read_text()))
     else:
-        options = [dict(sni=host, host=host, port=443) for host in ('www.microsoft.com','www.cloudflare.com')]
+        options = [dict(sni=host, host=host, port=443) for host in ('www.microsoft.com','dl.google.com')]
     for dest in options:
         try:
             ctx = ssl.create_default_context()
@@ -170,8 +170,23 @@ inbound = dict(type='vless',listen='::',listen_port=8443, users=[dict(uuid=u['uu
     tls=dict(enabled=True,server_name=identity['sni'],reality=dict(enabled=True,
     handshake=dict(server=identity['host'],server_port=identity['port']),
     private_key=identity['private'],short_id=[u['sid'] for u in devices])))
-config = dict(log=dict(level='warn'),inbounds=[inbound],outbounds=[dict(type='direct',tag='exit')],
-              route=dict(final='exit',rules=[dict(ip_is_private=True,action='reject')]))
+outbounds = [dict(type='direct',tag='exit')]
+rules = [
+    dict(action='resolve',server='local',strategy='prefer_ipv4'),
+    dict(ip_is_private=True,action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'],action='reject'),
+]
+warp_cfg = Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w = json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks',tag='warp',server='127.0.0.1',server_port=int(w.get('socks_port',40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']),action='route',outbound='warp'))
+    if w.get('ipv6',True):
+        rules.append(dict(ip_cidr=['2000::/3'],action='route',outbound='warp'))
+config = dict(log=dict(level='warn'),inbounds=[inbound],outbounds=outbounds,
+              dns=dict(servers=[dict(type='local',tag='local')],final='local'),
+              route=dict(final='exit',default_domain_resolver='local',rules=rules))
 (stage/'identity.json').write_text(json.dumps(identity))
 (stage/'config.json').write_text(json.dumps(config))
 os.replace(stage/'identity.json',path)

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 )
 
-const Version = "1.9.3"
-const VersionCode = 10903
+const Version = "1.9.4"
+const VersionCode = 10904
 const UpdateURL = "https://raw.githubusercontent.com/Def01d/SorryRKN/main/windows-update.json"
 
 type Config struct {
@@ -26,17 +26,25 @@ type Config struct {
 	AutoData        bool              `json:"auto_data"`
 	AutoStart       bool              `json:"auto_start,omitempty"`
 	GeoDomains      []string          `json:"geo_domains,omitempty"`
-	DirectDomains   []string          `json:"direct_domains,omitempty"`
-	DPIDomains      []string          `json:"dpi_domains,omitempty"`
-	ExcludedApps    []string          `json:"excluded_apps,omitempty"`
-	DNSProfile      string            `json:"dns_profile,omitempty"`
-	DNSCheckStartup *bool             `json:"dns_check_startup,omitempty"`
-	ServiceDNS      map[string]string `json:"service_dns,omitempty"`
-	Recovered       bool              `json:"-"`
-	LoadError       string            `json:"-"`
+	DirectDomains             []string          `json:"direct_domains,omitempty"`
+	DPIDomains                []string          `json:"dpi_domains,omitempty"`
+	ExcludedApps              []string          `json:"excluded_apps,omitempty"`
+	KillSwitchEnabled         bool              `json:"kill_switch_enabled,omitempty"`
+	KillSwitchApps            []string          `json:"kill_switch_apps,omitempty"`
+	KillSwitchStrictGlobal    bool              `json:"kill_switch_strict_global,omitempty"`
+	KillSwitchTerminateOnDrop bool              `json:"kill_switch_terminate_on_drop,omitempty"`
+	KillSwitchVerifyIP        *bool             `json:"kill_switch_verify_ip,omitempty"`
+	DNSProfile                string            `json:"dns_profile,omitempty"`
+	DNSCheckStartup           *bool             `json:"dns_check_startup,omitempty"`
+	ServiceDNS                map[string]string `json:"service_dns,omitempty"`
+	Recovered                 bool              `json:"-"`
+	LoadError                 string            `json:"-"`
 }
 
 func (c Config) DNSAutoCheck() bool { return c.DNSCheckStartup == nil || *c.DNSCheckStartup }
+func (c Config) KillSwitchVerifyIPEnabled() bool {
+	return c.KillSwitchVerifyIP == nil || *c.KillSwitchVerifyIP
+}
 func (c Config) InstagramEnabled() bool {
 	if c.Instagram != nil {
 		return *c.Instagram

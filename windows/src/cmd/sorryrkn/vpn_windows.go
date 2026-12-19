@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 	"path/filepath"
 	"sorryrkn/internal/core"
+	"sorryrkn/internal/platform"
 	"sorryrkn/internal/tunnel"
 	"sync"
 	"time"
@@ -334,6 +335,12 @@ func toggleVPN() {
 		if tunnelClosing || ctx.Err() != nil {
 			return nil, errors.New("Подключение отменено")
 		}
+		if engine != nil {
+			engine.Stop()
+		}
+		if conflict := platform.FindConflictingPacketInterceptors(); conflict != "" {
+			return nil, fmt.Errorf("Закройте сторонний обход DPI (%s) перед подключением VPN — он повреждает пакеты туннеля", conflict)
+		}
 		if err := vpnSession.StartRoute(ctx, filepath.Dir(root), p, opts, server); err != nil {
 			return nil, err
 		}
@@ -362,8 +369,14 @@ func restartVPNIfActive() {
 		linkMu.Lock()
 		defer linkMu.Unlock()
 		vpnSession.Stop()
+		if engine != nil {
+			engine.Stop()
+		}
 		if tunnelClosing || ctx.Err() != nil {
 			return func() { wasActive = false; call(user, "KillTimer", hwnd, vpnTimer) }, errors.New("Переподключение отменено")
+		}
+		if conflict := platform.FindConflictingPacketInterceptors(); conflict != "" {
+			return func() { wasActive = false; call(user, "KillTimer", hwnd, vpnTimer) }, fmt.Errorf("Закройте сторонний обход DPI (%s) перед подключением VPN — он повреждает пакеты туннеля", conflict)
 		}
 		if err := vpnSession.StartRoute(ctx, filepath.Dir(root), p, opts, server); err != nil {
 			return func() { wasActive = false; call(user, "KillTimer", hwnd, vpnTimer) }, err

@@ -2,9 +2,9 @@ name: Validate Android source
 on:
   push:
     branches: [main, 'codex/**']
-    paths: ['android/src/**', 'services.json', '.github/workflows/android-source.yml']
+    paths: ['android/src/**', 'services.json', 'windows/src/internal/mirage/**', 'windows/src/cmd/sorryrkn-mirage/**', 'windows/src/go.mod', 'windows/src/go.sum', '.github/workflows/android-source.yml']
   pull_request:
-    paths: ['android/src/**', 'services.json', '.github/workflows/android-source.yml']
+    paths: ['android/src/**', 'services.json', 'windows/src/internal/mirage/**', 'windows/src/cmd/sorryrkn-mirage/**', 'windows/src/go.mod', 'windows/src/go.sum', '.github/workflows/android-source.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -133,6 +133,71 @@ func NormalizeExcludedApps(apps []string) ([]string, error) {
 	return result, nil
 }
 
+// NormalizeMacAppEntry normalizes a macOS .app bundle path, executable path, or binary name.
+func NormalizeMacAppEntry(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	value = strings.Trim(value, "\"'")
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", errors.New("пустое имя приложения")
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) || r == '\x00' {
+			return "", fmt.Errorf("неверное имя приложения: %.80s", raw)
+		}
+	}
+	if strings.Contains(value, "\\") {
+		return "", fmt.Errorf("неверное имя приложения: %.80s", raw)
+	}
+	for len(value) > 1 && strings.HasSuffix(value, "/") {
+		value = strings.TrimSuffix(value, "/")
+	}
+	if value == "" || value == "/" || value == "." || value == ".." || len([]rune(value)) > 512 {
+		return "", fmt.Errorf("неверное имя приложения: %.80s", raw)
+	}
+	if strings.HasPrefix(value, "/") {
+		cleaned := filepath.ToSlash(filepath.Clean(value))
+		if cleaned == "/" || cleaned == "." || strings.Contains(cleaned, "/../") || strings.HasSuffix(cleaned, "/..") {
+			return "", fmt.Errorf("неверный путь приложения: %.80s", raw)
+		}
+		return cleaned, nil
+	}
+	if strings.Contains(value, "/") {
+		return "", fmt.Errorf("укажите полный путь от / или имя бинарника: %.80s", raw)
+	}
+	if strings.HasPrefix(value, ".") || strings.HasSuffix(value, ".") {
+		return "", fmt.Errorf("неверное имя приложения: %.80s", raw)
+	}
+	return value, nil
+}
+
+// NormalizeMacAppList validates, deduplicates, and sorts macOS app bundle paths or binary names.
+func NormalizeMacAppList(apps []string) ([]string, error) {
+	result := []string{}
+	seen := map[string]bool{}
+	for _, item := range apps {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		entry, err := NormalizeMacAppEntry(item)
+		if err != nil {
+			return nil, err
+		}
+		key := strings.ToLower(entry)
+		if !seen[key] {
+			seen[key] = true
+			result = append(result, entry)
+		}
+		if len(result) > MaxExcludedApps {
+			return nil, errors.New("не больше 256 приложений в списке")
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return strings.ToLower(result[i]) < strings.ToLower(result[j])
+	})
+	return result, nil
+}
+
 type DomainRules struct {
 	Geo          []string
 	Direct       []string

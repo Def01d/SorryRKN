@@ -4,6 +4,14 @@ cd "$(dirname "$0")/.."
 
 GO_BIN="${GO:-$(command -v go || true)}"
 if [ -z "$GO_BIN" ]; then
+    for candidate in /usr/local/go/bin/go /opt/homebrew/bin/go "$HOME/ORKA/.mac-tools/go/bin/go" "$HOME/go/bin/go"; do
+        if [ -x "$candidate" ]; then
+            GO_BIN="$candidate"
+            break
+        fi
+    done
+fi
+if [ -z "$GO_BIN" ]; then
     echo "Go toolchain (>=1.24) is required to build libmirage.so" >&2
     exit 1
 fi

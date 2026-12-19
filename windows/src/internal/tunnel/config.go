@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +24,16 @@ import (
 )
 
 type Options struct {
-	ExcludedApps  []string
-	DirectDomains []string
-	ipv4Only      bool // Per connection, only after checking a managed SSH host.
+	ExcludedApps      []string
+	KillSwitchApps    []string
+	DirectDomains     []string
+	VerifyInboundPort int
+	VerifyInboundUser string
+	VerifyInboundPass string
+	// AllowIPv6 keeps dual-stack AAAA and public IPv6 forwarding inside TUN.
+	// By default (false), AAAA is answered with empty NOERROR and public IPv6
+	// is fast-rejected inside TUN so IPv4-only VPSes and ISPs never hang.
+	AllowIPv6 bool
 }
 
 func hasPublicIPv6() bool {
@@ -43,6 +51,53 @@ func hasPublicIPv6() bool {
 
 func processPathRegex(exe string) string {
 	return `(?i)(?:^|[\\/])` + regexp.QuoteMeta(exe) + `$`
+}
+
+func macProcessPathRegex(entry string) string {
+	lower := strings.ToLower(entry)
+	if strings.HasSuffix(lower, ".app") {
+		return `(?i)^` + regexp.QuoteMeta(entry) + `(?:/|$)`
+	}
+	if strings.HasPrefix(entry, "/") {
+		return `^` + regexp.QuoteMeta(entry) + `$`
+	}
+	return `(?i)(?:^|/)` + regexp.QuoteMeta(entry) + `$`
+}
+
+func normalizePlatformProcessApps(apps []string) ([]string, error) {
+	if runtime.GOOS == "darwin" {
+		return core.NormalizeMacAppList(apps)
+	}
+	return core.NormalizeExcludedApps(apps)
+}
+
+func platformProcessRegexes(entries []string) []string {
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if runtime.GOOS == "darwin" {
+			out = append(out, macProcessPathRegex(entry))
+		} else {
+			out = append(out, processPathRegex(entry))
+		}
+	}
+	return out
+}
+
+func filterOutOverlappingApps(excluded, killSwitch []string) []string {
+	if len(killSwitch) == 0 || len(excluded) == 0 {
+		return excluded
+	}
+	blocked := make(map[string]bool, len(killSwitch))
+	for _, k := range killSwitch {
+		blocked[strings.ToLower(k)] = true
+	}
+	out := make([]string, 0, len(excluded))
+	for _, e := range excluded {
+		if !blocked[strings.ToLower(e)] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Resolve only the tunnel gateway before installing any routes. Normal DNS is sent
@@ -102,32 +157,54 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 		"224.0.0.0/4",
 		"fe80::/10",
 	}
-	tun := object{"type": "tun", "interface_name": "SorryRKN-Tunnel", "address": []string{"198.19.254.1/30", "fd7a:7272:6b6e:1::1/126"}, "auto_route": true, "strict_route": true, "dns_mode": "hijack", "mtu": 1360, "route_exclude_address": excludes}
-	excluded, err := core.NormalizeExcludedApps(opts.ExcludedApps)
+	mtu := 1400
+	if outboundType == "hysteria2" {
+		mtu = 1360
+	}
+	tun := object{"type": "tun", "address": []string{"198.19.254.1/30", "fd7a:7272:6b6e:1::1/126"}, "auto_route": true, "strict_route": true, "dns_mode": "hijack", "mtu": mtu, "route_exclude_address": excludes}
+	if runtime.GOOS != "darwin" {
+		tun["interface_name"] = "SorryRKN-Tunnel"
+	}
+	killSwitch, err := normalizePlatformProcessApps(opts.KillSwitchApps)
 	if err != nil {
 		return nil, err
 	}
+	excluded, err := normalizePlatformProcessApps(opts.ExcludedApps)
+	if err != nil {
+		return nil, err
+	}
+	excluded = filterOutOverlappingApps(excluded, killSwitch)
 	directDomains, err := core.ParseDomains(strings.Join(opts.DirectDomains, "\n"))
 	if err != nil {
 		return nil, err
 	}
-	var excludedRegexes []string
-	for _, exe := range excluded {
-		excludedRegexes = append(excludedRegexes, processPathRegex(exe))
-	}
+	excludedRegexes := platformProcessRegexes(excluded)
+	killSwitchRegexes := platformProcessRegexes(killSwitch)
 
 	rules := []object{
 		{"port": 53, "action": "hijack-dns"},
-		{"ip_cidr": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10"}, "action": "route", "outbound": "direct"},
 	}
+	if opts.VerifyInboundPort > 0 {
+		rules = append(rules, object{"inbound": []string{"verify-in"}, "action": "route", "outbound": "vpn"})
+	}
+	if len(killSwitchRegexes) > 0 {
+		rules = append(rules,
+			object{"process_path_regex": killSwitchRegexes, "ip_cidr": []string{"127.0.0.0/8", "::1/128"}, "action": "route", "outbound": "direct"},
+			object{"process_path_regex": killSwitchRegexes, "action": "route", "outbound": "vpn"},
+		)
+	}
+	rules = append(rules,
+		object{"ip_cidr": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10"}, "action": "route", "outbound": "direct"},
+	)
 	if len(excludedRegexes) > 0 {
 		rules = append(rules, object{"process_path_regex": excludedRegexes, "action": "route", "outbound": "direct"})
 	}
 	// A browser may have cached AAAA records or its own DoH resolver. Refuse
 	// unreachable public v6 destinations before accepting the TCP handshake.
 	// Preserve domain-based direct routing on a dual-stack local network.
+	ipv4Only := !opts.AllowIPv6
 	rejectV6 := object{"ip_cidr": []string{"2000::/3"}, "action": "reject", "no_drop": true}
-	earlyV6 := opts.ipv4Only && (len(directDomains) == 0 || !hasPublicIPv6())
+	earlyV6 := ipv4Only && (len(directDomains) == 0 || !hasPublicIPv6())
 	if earlyV6 {
 		rules = append(rules, rejectV6)
 	}
@@ -137,16 +214,24 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 			object{"domain_suffix": directDomains, "action": "route", "outbound": "direct"},
 		)
 	}
-	if opts.ipv4Only && !earlyV6 {
+	if ipv4Only && !earlyV6 {
 		rules = append(rules, rejectV6)
 	}
 	// Prevent HTTP/3 QUIC-over-TCP congestion collapse while keeping real UDP
-	// (WebRTC voice, STUN, gaming) intact on TCP-based tunnels.
-	if outboundType != "hysteria2" {
-		rules = append(rules, object{"network": "udp", "port": 443, "action": "reject"})
+	// (WebRTC voice, STUN, and non-QUIC gaming on port 443) intact on TCP tunnels.
+	// Hysteria2 and Shadowsocks 2022 carry native datagrams and allow all UDP:443.
+	if outboundType != "hysteria2" && outboundType != "shadowsocks" {
+		if len(directDomains) == 0 {
+			rules = append(rules, object{"network": "udp", "port": 443, "action": "sniff"})
+		}
+		rules = append(rules, object{"network": "udp", "port": 443, "protocol": "quic", "action": "reject"})
 	}
 
 	dnsRules := []object{}
+	if len(killSwitchRegexes) > 0 {
+		// Kill Switch protected apps must NEVER touch direct-dns or NXDOMAIN fallback.
+		dnsRules = append(dnsRules, object{"process_path_regex": killSwitchRegexes, "action": "route", "server": "remote"})
+	}
 	if len(excludedRegexes) > 0 {
 		dnsRules = append(dnsRules, object{"process_path_regex": excludedRegexes, "action": "route", "server": "direct-dns"})
 	}
@@ -157,7 +242,7 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 	if len(directDomains) > 0 {
 		dnsRules = append(dnsRules, object{"domain_suffix": directDomains, "action": "route", "server": "direct-dns"})
 	}
-	if opts.ipv4Only {
+	if ipv4Only {
 		// NOERROR with an empty answer suppresses only AAAA. NXDOMAIN could
 		// mark the name itself missing and break parallel IPv4 queries.
 		dnsRules = append(dnsRules, object{"query_type": "AAAA", "action": "predefined", "rcode": "NOERROR"})
@@ -168,8 +253,22 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 		object{"match_response": true, "action": "respond"},
 	)
 
+	inbounds := []object{tun}
+	if opts.VerifyInboundPort > 0 {
+		verifyIn := object{
+			"type":        "socks",
+			"tag":         "verify-in",
+			"listen":      "127.0.0.1",
+			"listen_port": opts.VerifyInboundPort,
+		}
+		if opts.VerifyInboundUser != "" || opts.VerifyInboundPass != "" {
+			verifyIn["users"] = []object{{"username": opts.VerifyInboundUser, "password": opts.VerifyInboundPass}}
+		}
+		inbounds = append(inbounds, verifyIn)
+	}
+
 	cfg["log"] = object{"level": "info"}
-	cfg["inbounds"] = []object{tun}
+	cfg["inbounds"] = inbounds
 	outs := cfg["outbounds"].([]object)
 	cfg["outbounds"] = append(outs, object{"type": "direct", "tag": "direct"})
 	cfg["dns"] = object{
@@ -186,11 +285,96 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 		"final":                   "vpn",
 		"rules":                   rules,
 	}
-	if len(excludedRegexes) > 0 {
+	if len(excludedRegexes) > 0 || len(killSwitchRegexes) > 0 {
 		routeBlock["find_process"] = true
 	}
 	cfg["route"] = routeBlock
 	return cfg, nil
+}
+
+// GuardConfigForOptions builds a local Guard-TUN sing-box configuration that blocks all
+// external network & DNS traffic for KillSwitchApps while allowing unselected apps normally.
+func GuardConfigForOptions(opts Options) (object, error) {
+	killSwitch, err := normalizePlatformProcessApps(opts.KillSwitchApps)
+	if err != nil {
+		return nil, err
+	}
+	if len(killSwitch) == 0 {
+		return nil, errors.New("список приложений Kill Switch пуст")
+	}
+	killSwitchRegexes := platformProcessRegexes(killSwitch)
+	tun := object{
+		"type":                  "tun",
+		"address":               []string{"198.19.254.1/30", "fd7a:7272:6b6e:1::1/126"},
+		"auto_route":            true,
+		"strict_route":          true,
+		"dns_mode":              "hijack",
+		"mtu":                   1360,
+		"route_exclude_address": []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "fe80::/10"},
+	}
+	if runtime.GOOS != "darwin" {
+		tun["interface_name"] = "SorryRKN-Guard"
+	}
+	cfg := object{
+		"log":      object{"level": "info"},
+		"inbounds": []object{tun},
+		"outbounds": []object{
+			{"type": "direct", "tag": "direct"},
+		},
+		"dns": object{
+			"servers": []object{
+				{"type": "local", "tag": "direct-dns"},
+			},
+			"rules": []object{
+				{"process_path_regex": killSwitchRegexes, "action": "reject"},
+			},
+			"final": "direct-dns",
+		},
+		"route": object{
+			"auto_detect_interface":   true,
+			"default_domain_resolver": "direct-dns",
+			"find_process":            true,
+			"final":                   "direct",
+			"rules": []object{
+				{"port": 53, "action": "hijack-dns"},
+				{"process_path_regex": killSwitchRegexes, "ip_cidr": []string{"127.0.0.0/8", "::1/128"}, "action": "route", "outbound": "direct"},
+				{"process_path_regex": killSwitchRegexes, "action": "reject"},
+			},
+		},
+	}
+	return cfg, nil
+}
+
+// ResolveProfileEndpoint resolves the server host of a profile into its IP and port
+// before routes are modified (used for PF transition shield & global PF allow rules).
+func ResolveProfileEndpoint(ctx context.Context, link string) (netip.Addr, uint16, error) {
+	_, out, err := parseNode(link)
+	if err != nil {
+		return netip.Addr{}, 0, err
+	}
+	host, _ := out["server"].(string)
+	port := uint16(443)
+	switch v := out["server_port"].(type) {
+	case int:
+		if v > 0 && v <= 65555 {
+			if v <= 65535 {
+				port = uint16(v)
+			}
+		}
+	case uint16:
+		if v > 0 {
+			port = v
+		}
+	case float64:
+		if v > 0 && v <= 65535 {
+			port = uint16(v)
+		}
+	}
+	ip, err := resolveGateway(ctx, host)
+	if err != nil {
+		return netip.Addr{}, 0, err
+	}
+	return ip, port, nil
 }
 func resolveGateway(ctx context.Context, host string) (netip.Addr, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {

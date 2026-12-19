@@ -7,7 +7,7 @@ state=/etc/sorryrkn-mirage
 lib=/usr/local/lib/sorryrkn-mirage
 unit=sorryrkn-mirage.service
 unitfile=/etc/systemd/system/$unit
-release_tag=mirage-v1.0.0
+release_tag=mirage-v1.1.0
 die() { printf 'SRKN_ERROR: %s\n' "$1" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] || die "Root and systemd on the VPS are required."
@@ -60,7 +60,7 @@ profile() {
         die "Set up Mirage on this server first."
     sec=$(tr -d '\r\n' < "$state/secret")
     pin=$(tr -d '\r\n' < "$state/pin")
-    printf 'SRKN1\tMIRAGE\tmirage://%s@sorryrkn.invalid:2096?sni=edge-telemetry.local&pin=%s&fp=chrome&chaff=1#SorryRKN+Mirage\n' "$sec" "$pin"
+    printf 'SRKN1\tMIRAGE\tmirage://%s@sorryrkn.invalid:2096?sni=ya.ru&pin=%s&fp=chrome&chaff=1#SorryRKN+Mirage\n' "$sec" "$pin"
 }
 
 case "$action" in
@@ -101,17 +101,18 @@ trap 'rm -rf -- "$tmp"' EXIT
 case "$(uname -m)" in
     x86_64|amd64)
         arch=amd64
-        digest=341a322ac44b9fffe370f7630fbe56ed5d4eb4c325c8c9a987fd31644dc053e7
+        digest=b94599d10cb280c229c59e123076eea8f5966188be519c9dfe6dd96da5571819
         ;;
     aarch64|arm64)
         arch=arm64
-        digest=8823a9873116185d394eb65b212e6fcc16d1be89c5da5ada670954f3e828f9b8
+        digest=1b9a5588e01a6b46094856a90887ef5a2ed334d49dee20cda29317871146da38
         ;;
     *) die "Unsupported VPS CPU architecture for Mirage.";;
 esac
 
+changed=0
 bin="$lib/sorryrkn-mirage"
-if [ ! -x "$bin" ] || [ ! -s "$lib/engine.sha256" ] || ! (cd "$lib" && sha256sum -c --status engine.sha256); then
+if [ ! -x "$bin" ] || [ ! -s "$lib/engine.sha256" ] || [ "$(cat "$lib/release.tag" 2>/dev/null)" != "$release_tag" ] || ! (cd "$lib" && sha256sum -c --status engine.sha256); then
     url="https://github.com/Def01d/SorryRKN/releases/download/$release_tag/sorryrkn-mirage-linux-$arch.tar.gz"
     curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 "$url" -o "$tmp/mirage.tar.gz" ||
         die "Cannot download the SRKN-Mirage server binary."
@@ -122,10 +123,12 @@ if [ ! -x "$bin" ] || [ ! -s "$lib/engine.sha256" ] || ! (cd "$lib" && sha256sum
     install -m 755 "$tmp/sorryrkn-mirage" "$f"
     mv -f "$f" "$bin"
     (cd "$lib" && sha256sum sorryrkn-mirage > engine.sha256)
+    printf '%s\n' "$release_tag" > "$lib/release.tag"
+    changed=1
 fi
 
 if [ ! -s "$state/secret" ] || [ ! -s "$state/pin" ] || [ ! -s "$state/cert.pem" ] || [ ! -s "$state/key.pem" ]; then
-    "$bin" keygen --cn edge-telemetry.local --out-dir "$tmp/keys" >/dev/null
+    "$bin" keygen --cn ya.ru --out-dir "$tmp/keys" >/dev/null
     chmod 644 "$tmp/keys/cert.pem" "$tmp/keys/pin"
     chmod 600 "$tmp/keys/key.pem" "$tmp/keys/secret"
     mv -f "$tmp/keys/cert.pem" "$state/cert.pem"
@@ -158,11 +161,12 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
+EnvironmentFile=-$state/env
 LoadCredential=cert.pem:$state/cert.pem
 LoadCredential=key.pem:$state/key.pem
 LoadCredential=secret:$state/secret
 ExecStartPre=+$lib/firewall up
-ExecStart=$bin server --listen :2096 --cert \${CREDENTIALS_DIRECTORY}/cert.pem --key \${CREDENTIALS_DIRECTORY}/key.pem --secret-file \${CREDENTIALS_DIRECTORY}/secret --chaff=true
+ExecStart=$bin server --listen :2096 --cert \${CREDENTIALS_DIRECTORY}/cert.pem --key \${CREDENTIALS_DIRECTORY}/key.pem --secret-file \${CREDENTIALS_DIRECTORY}/secret --chaff=true --warp-ipv6=true
 ExecStopPost=+$lib/firewall down
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
@@ -176,7 +180,6 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
 
-changed=0
 if ! cmp -s "$tmp/unit" "$unitfile"; then
     f=$(mktemp /etc/systemd/system/.sorryrkn-mirage-XXXXXX)
     install -m 644 "$tmp/unit" "$f"; mv -f "$f" "$unitfile"

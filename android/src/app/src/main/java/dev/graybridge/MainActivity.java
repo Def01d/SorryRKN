@@ -928,6 +928,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 if (st.equals("on") || st.equals("partial")) {
                     BridgeService.reload(this);
                     toast("Правила сохранены и применены");
+                } else if (RemoteVpnService.busy(this)) {
+                    RemoteVpnService.restart(this);
+                    toast("Правила сохранены и применены");
                 } else {
                     toast("Правила сохранены");
                 }

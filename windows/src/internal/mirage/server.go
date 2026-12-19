@@ -14,8 +14,11 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/proxy"
 )
 
 // ServerConfig configures the SRKN-Mirage server daemon.
@@ -28,20 +31,26 @@ type ServerConfig struct {
 	KeyPEM              []byte
 	Chaff               bool
 	AllowPrivateTargets bool
+	WarpSOCKSAddr       string
+	WarpDomains         []string
+	WarpForIPv6         bool
 }
 
 // Server accepts TLS 1.3 connections, serves benign HTML to unauthenticated probes,
 // and upgrades covertly authenticated clients to multiplexed Mirage carriers.
 type Server struct {
-	cfg    ServerConfig
-	tlsCfg *tls.Config
-	replay *replayGuard
+	cfg         ServerConfig
+	warpDomains []string
+	tlsCfg      *tls.Config
+	replay      *replayGuard
 
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	lnMu sync.Mutex
-	ln   net.Listener
+	lnMu    sync.Mutex
+	ln      net.Listener
+	connsMu sync.Mutex
+	conns   map[net.Conn]struct{}
 
 	wg sync.WaitGroup
 }
@@ -64,9 +73,18 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ошибка загрузки TLS-сертификата mirage: %w", err)
 	}
+	var normWarp []string
+	for _, d := range cfg.WarpDomains {
+		trimmed := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "."))
+		if trimmed != "" {
+			normWarp = append(normWarp, trimmed)
+		}
+	}
+	cfg.WarpSOCKSAddr = strings.TrimSpace(cfg.WarpSOCKSAddr)
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
-		cfg: cfg,
+		cfg:         cfg,
+		warpDomains: normWarp,
 		tlsCfg: &tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS13,
@@ -75,6 +93,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		replay: newReplayGuard(),
 		ctx:    ctx,
 		cancel: cancel,
+		conns:  make(map[net.Conn]struct{}),
 	}, nil
 }
 
@@ -112,7 +131,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	return nil
 }
 
-// Close shuts down the listener and active server carriers.
+// Close shuts down the listener and active server carriers immediately.
 func (s *Server) Close() error {
 	s.cancel()
 	s.lnMu.Lock()
@@ -122,8 +141,36 @@ func (s *Server) Close() error {
 	if ln != nil {
 		_ = ln.Close()
 	}
+	s.connsMu.Lock()
+	active := make([]net.Conn, 0, len(s.conns))
+	for c := range s.conns {
+		active = append(active, c)
+	}
+	s.connsMu.Unlock()
+	for _, c := range active {
+		_ = c.Close()
+	}
 	s.wg.Wait()
 	return nil
+}
+
+func (s *Server) trackConn(c net.Conn) bool {
+	s.connsMu.Lock()
+	if s.ctx.Err() != nil {
+		s.connsMu.Unlock()
+		_ = c.Close()
+		return false
+	}
+	s.conns[c] = struct{}{}
+	s.connsMu.Unlock()
+	return true
+}
+
+func (s *Server) untrackConn(c net.Conn) {
+	s.connsMu.Lock()
+	delete(s.conns, c)
+	s.connsMu.Unlock()
+	_ = c.Close()
 }
 
 func (s *Server) acceptLoop(ln net.Listener) {
@@ -133,9 +180,13 @@ func (s *Server) acceptLoop(ln net.Listener) {
 		if err != nil {
 			return
 		}
+		if !s.trackConn(raw) {
+			continue
+		}
 		s.wg.Add(1)
 		go func(nc net.Conn) {
 			defer s.wg.Done()
+			defer s.untrackConn(nc)
 			s.handleConn(nc)
 		}(raw)
 	}
@@ -263,6 +314,48 @@ func (s *Server) serveCoverPage(conn net.Conn) {
 	_, _ = io.WriteString(conn, resp)
 }
 
+func (s *Server) shouldUseWarpDomain(host string) bool {
+	if s.cfg.WarpSOCKSAddr == "" || len(s.warpDomains) == 0 {
+		return false
+	}
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" || net.ParseIP(h) != nil {
+		return false
+	}
+	for _, suffix := range s.warpDomains {
+		if h == suffix || strings.HasSuffix(h, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func dialViaWarpSOCKS(ctx context.Context, socksAddr, target string) (net.Conn, error) {
+	baseDialer := &net.Dialer{Timeout: 8 * time.Second}
+	sd, err := proxy.SOCKS5("tcp", socksAddr, nil, baseDialer)
+	if err != nil {
+		return nil, err
+	}
+	if cd, ok := sd.(proxy.ContextDialer); ok {
+		return cd.DialContext(ctx, "tcp", target)
+	}
+	type res struct {
+		c net.Conn
+		e error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		c, e := sd.Dial("tcp", target)
+		ch <- res{c, e}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-ch:
+		return r.c, r.e
+	}
+}
+
 func (s *Server) dialGuardedTCP(ctx context.Context, _ byte, host string, port uint16) (net.Conn, error) {
 	if port == 0 {
 		return nil, errors.New("неверный целевой порт")
@@ -271,10 +364,22 @@ func (s *Server) dialGuardedTCP(ctx context.Context, _ byte, host string, port u
 	if err != nil {
 		return nil, err
 	}
+	portStr := strconv.Itoa(int(port))
+	if s.shouldUseWarpDomain(host) {
+		if c, werr := dialViaWarpSOCKS(ctx, s.cfg.WarpSOCKSAddr, net.JoinHostPort(host, portStr)); werr == nil {
+			return c, nil
+		}
+		// Fall back to direct dial if local WARP proxy is down.
+	}
+
 	d := net.Dialer{Timeout: 10 * time.Second}
 	var lastErr error
+	var firstV6 string
 	for _, ip := range ips {
-		c, derr := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(int(port))))
+		if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil && firstV6 == "" {
+			firstV6 = ip
+		}
+		c, derr := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, portStr))
 		if derr == nil {
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
@@ -283,16 +388,28 @@ func (s *Server) dialGuardedTCP(ctx context.Context, _ byte, host string, port u
 		}
 		lastErr = derr
 	}
+	if s.cfg.WarpSOCKSAddr != "" && s.cfg.WarpForIPv6 && firstV6 != "" {
+		if c, werr := dialViaWarpSOCKS(ctx, s.cfg.WarpSOCKSAddr, net.JoinHostPort(firstV6, portStr)); werr == nil {
+			return c, nil
+		}
+	}
 	if lastErr == nil {
 		lastErr = errors.New("целевой узел недоступен")
 	}
 	return nil, lastErr
 }
 
+type cachedUDPHost struct {
+	ips     []net.IP
+	expires time.Time
+}
+
 type serverUDPRelay struct {
-	server *Server
-	conn   *net.UDPConn
-	reply  func(atyp byte, host string, port uint16, data []byte) error
+	server  *Server
+	conn    *net.UDPConn
+	reply   func(atyp byte, host string, port uint16, data []byte) error
+	cacheMu sync.Mutex
+	cache   map[string]cachedUDPHost
 }
 
 func (r *serverUDPRelay) readLoop() {
@@ -302,6 +419,9 @@ func (r *serverUDPRelay) readLoop() {
 		if err != nil {
 			return
 		}
+		if n > MaxUDPPayload {
+			continue
+		}
 		var atyp byte = AddrIPv6
 		if src.IP.To4() != nil {
 			atyp = AddrIPv4
@@ -309,27 +429,72 @@ func (r *serverUDPRelay) readLoop() {
 		pkt := make([]byte, n)
 		copy(pkt, buf[:n])
 		if err := r.reply(atyp, src.IP.String(), uint16(src.Port), pkt); err != nil {
+			if errors.Is(err, ErrFrameTooLarge) {
+				continue
+			}
 			return
 		}
 	}
+}
+
+func (r *serverUDPRelay) resolveCachedIPs(host string) ([]net.IP, error) {
+	now := time.Now()
+	r.cacheMu.Lock()
+	if entry, ok := r.cache[host]; ok && now.Before(entry.expires) && len(entry.ips) > 0 {
+		ips := entry.ips
+		r.cacheMu.Unlock()
+		return ips, nil
+	}
+	r.cacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(r.server.ctx, 4*time.Second)
+	strs, err := r.server.resolveSafeTarget(ctx, host)
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	parsed := make([]net.IP, 0, len(strs))
+	for _, s := range strs {
+		if ip := net.ParseIP(s); ip != nil {
+			parsed = append(parsed, ip)
+		}
+	}
+	if len(parsed) == 0 {
+		return nil, errors.New("некорректный IP для UDP")
+	}
+
+	r.cacheMu.Lock()
+	if len(r.cache) >= 256 {
+		clear(r.cache)
+	}
+	r.cache[host] = cachedUDPHost{
+		ips:     parsed,
+		expires: now.Add(60 * time.Second),
+	}
+	r.cacheMu.Unlock()
+	return parsed, nil
 }
 
 func (r *serverUDPRelay) Send(_ byte, host string, port uint16, data []byte) error {
 	if port == 0 {
 		return errors.New("неверный UDP-порт")
 	}
-	ctx, cancel := context.WithTimeout(r.server.ctx, 4*time.Second)
-	ips, err := r.server.resolveSafeTarget(ctx, host)
-	cancel()
+	if len(data) > MaxUDPPayload {
+		return nil
+	}
+	ips, err := r.resolveCachedIPs(host)
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(ips[0])
-	if ip == nil {
-		return errors.New("некорректный IP для UDP")
+	var lastErr error
+	for _, ip := range ips {
+		if _, werr := r.conn.WriteToUDP(data, &net.UDPAddr{IP: ip, Port: int(port)}); werr == nil {
+			return nil
+		} else {
+			lastErr = werr
+		}
 	}
-	_, err = r.conn.WriteToUDP(data, &net.UDPAddr{IP: ip, Port: int(port)})
-	return err
+	return lastErr
 }
 
 func (r *serverUDPRelay) Close() error {
@@ -341,7 +506,12 @@ func (s *Server) openGuardedUDP(_ context.Context, _ uint32, reply func(atyp byt
 	if err != nil {
 		return nil, err
 	}
-	rel := &serverUDPRelay{server: s, conn: uc, reply: reply}
+	rel := &serverUDPRelay{
+		server: s,
+		conn:   uc,
+		reply:  reply,
+		cache:  make(map[string]cachedUDPHost),
+	}
 	go rel.readLoop()
 	return rel, nil
 }
@@ -357,12 +527,19 @@ func (s *Server) resolveSafeTarget(ctx context.Context, host string) ([]string, 
 	if err != nil || len(addrs) == 0 {
 		return nil, fmt.Errorf("не удалось разрешить %s", host)
 	}
-	out := make([]string, 0, len(addrs))
+	v4 := make([]string, 0, len(addrs))
+	v6 := make([]string, 0, len(addrs))
 	for _, a := range addrs {
-		if isAllowedTargetIP(a.IP, s.cfg.AllowPrivateTargets) {
-			out = append(out, a.IP.String())
+		if !isAllowedTargetIP(a.IP, s.cfg.AllowPrivateTargets) {
+			continue
+		}
+		if a.IP.To4() != nil {
+			v4 = append(v4, a.IP.String())
+		} else {
+			v6 = append(v6, a.IP.String())
 		}
 	}
+	out := append(v4, v6...)
 	if len(out) == 0 {
 		return nil, fmt.Errorf("адрес %s разрешается в запрещённую локальную сеть", host)
 	}

@@ -4,12 +4,19 @@ cd "$(dirname "$0")/.."
 version=v154.0.8037.49-5
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/sorryrkn/naive/$version"
 mkdir -p "$cache" app/build/generated/naive/assets/licenses
+check_sha() {
+    if command -v sha256sum >/dev/null 2>&1 && sha256sum --version >/dev/null 2>&1; then
+        printf '%s  %s\n' "$1" "$2" | sha256sum --check --status 2>/dev/null
+    else
+        printf '%s  %s\n' "$1" "$2" | shasum -a 256 -c >/dev/null 2>&1
+    fi
+}
 get() {
     local name=$1 sha=$2 part
-    if ! echo "$sha  $cache/$name" | sha256sum --check --status 2>/dev/null; then
+    if ! check_sha "$sha" "$cache/$name"; then
         part=$(mktemp "$cache/part.XXXXXXXX")
         bash scripts/fetch-pinned.sh "https://github.com/klzgrad/naiveproxy/releases/download/$version/$name" "$sha" "$part"
-        echo "$sha  $part" | sha256sum --check --status
+        check_sha "$sha" "$part"
         mv "$part" "$cache/$name"
     fi
 }

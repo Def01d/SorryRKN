@@ -248,17 +248,28 @@ install_relay(){
 import hashlib,json,pathlib,sys,uuid
 d=pathlib.Path(sys.argv[1])
 peers=[dict(uuid=str(uuid.UUID(hex=hashlib.sha256((p.name+p.read_text().strip()).encode()).hexdigest()[:32]))) for p in sorted((d/'clients').iterdir())]
+outbounds=[dict(type='direct',tag='exit')]
+rules=[
+    dict(inbound=['gateway'],domain=['relay.sorryrkn.invalid'],port=[443],action='route',outbound='exit',override_address='127.0.0.1',override_port=11082),
+    dict(action='resolve',server='local',strategy='prefer_ipv4'),
+    dict(ip_is_private=True,action='reject'),
+    dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'],action='reject'),
+]
+warp_cfg=pathlib.Path('/etc/sorryrkn-warp/detour.json')
+if warp_cfg.exists():
+    w=json.loads(warp_cfg.read_text())
+    outbounds.append(dict(type='socks',tag='warp',server='127.0.0.1',server_port=int(w.get('socks_port',40000))))
+    if w.get('domains'):
+        rules.append(dict(domain_suffix=list(w['domains']),action='route',outbound='warp'))
+    if w.get('ipv6',True):
+        rules.append(dict(ip_cidr=['2000::/3'],action='route',outbound='warp'))
 config=dict(log=dict(level='warn'),
     inbounds=[dict(type='socks',tag='gateway',listen='127.0.0.1',listen_port=11081,
                    users=[dict(username='gateway',password=(d/'relay.credential').read_text().strip())]),
               dict(type='vless',tag='payload',listen='127.0.0.1',listen_port=11082,users=peers)],
-    outbounds=[dict(type='direct',tag='exit')],
+    outbounds=outbounds,
     dns=dict(servers=[dict(type='local',tag='local')],final='local'),
-    route=dict(final='exit',default_domain_resolver='local',rules=[
-        dict(inbound=['gateway'],domain=['relay.sorryrkn.invalid'],port=[443],action='route',outbound='exit',override_address='127.0.0.1',override_port=11082),
-        dict(action='resolve',server='local',strategy='prefer_ipv4'),
-        dict(ip_is_private=True,action='reject'),
-        dict(ip_cidr=['0.0.0.0/8','100.64.0.0/10','224.0.0.0/4','::/128','ff00::/8'],action='reject')]))
+    route=dict(final='exit',default_domain_resolver='local',rules=rules))
 print(json.dumps(config))
 PY
     "$engine" check -c "$tmp/relay.json" >&2 || die "Invalid HTTPS relay configuration."

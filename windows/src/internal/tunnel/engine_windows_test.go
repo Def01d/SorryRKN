@@ -176,7 +176,7 @@ func testRelay(t *testing.T, protocol string, useTUN bool, badPeer string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := configForOptions(context.Background(), p, Options{ipv4Only: protocol == "vless-ipv4"})
+	cfg, err := configForOptions(context.Background(), p, Options{AllowIPv6: protocol != "vless-ipv4"})
 	if err != nil {
 		t.Fatal(err)
 	}

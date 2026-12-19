@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -67,7 +68,7 @@ func TestIPv4OnlySSHPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, only := range []bool{true, false} {
-		opts := Options{ipv4Only: only, ExcludedApps: []string{"mail.exe"}, DirectDomains: []string{"corp.example"}}
+		opts := Options{AllowIPv6: !only, ExcludedApps: []string{"mail.exe"}, DirectDomains: []string{"corp.example"}}
 		cfg, err := configForOptions(context.Background(), p, opts)
 		if err != nil {
 			t.Fatal(err)
@@ -97,6 +98,9 @@ func TestIPv4OnlySSHPolicy(t *testing.T) {
 }
 
 func TestConfigForExcludedApps(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path exclusion rules are tested on Windows builds")
+	}
 	p, _, err := parseNode("vless://" + fakeUUID + "@127.0.0.1:12345?encryption=none#Test")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +144,7 @@ func TestConfigForExcludedApps(t *testing.T) {
 		t.Fatalf("expected find_process=true and default_domain_resolver=direct-dns, got %v / %v", route["find_process"], route["default_domain_resolver"])
 	}
 	rules := route["rules"].([]object)
-	if len(rules) < 6 || rules[0]["action"] != "hijack-dns" || rules[1]["outbound"] != "direct" || rules[2]["outbound"] != "direct" || rules[3]["action"] != "sniff" || rules[4]["outbound"] != "direct" {
+	if len(rules) < 7 || rules[0]["action"] != "hijack-dns" || rules[1]["outbound"] != "direct" || rules[2]["outbound"] != "direct" {
 		t.Fatalf("unexpected route rule order: %+v", rules)
 	}
 	gotRegexes, _ := rules[2]["process_path_regex"].([]string)
@@ -154,23 +158,90 @@ func TestConfigForExcludedApps(t *testing.T) {
 		rxExpress.MatchString(`C:\Tools\myexpress.exe`) {
 		t.Fatalf("unexpected process_path_regex matching for %q", gotRegexes[1])
 	}
-	if !reflect.DeepEqual(rules[4]["domain_suffix"], []string{"corp.example.ru", "express.company"}) {
-		t.Fatalf("unexpected direct domain_suffix: %v", rules[4]["domain_suffix"])
+	foundDirectDomain := false
+	for _, r := range rules {
+		if r["outbound"] == "direct" && reflect.DeepEqual(r["domain_suffix"], []string{"corp.example.ru", "express.company"}) {
+			foundDirectDomain = true
+		}
+	}
+	if !foundDirectDomain {
+		t.Fatalf("missing direct domain_suffix rule in %+v", rules)
 	}
 
 	dnsCfg := withApps["dns"].(object)
 	dnsRules := dnsCfg["rules"].([]object)
-	if len(dnsRules) != 7 {
-		t.Fatalf("expected 7 dns rules (process, corp suffixes, short hostname, direct domains, evaluate, nxdomain, respond), got %d: %+v", len(dnsRules), dnsRules)
+	if len(dnsRules) != 8 {
+		t.Fatalf("expected 8 dns rules (process, corp suffixes, short hostname, direct domains, AAAA NOERROR, evaluate, nxdomain, respond), got %d: %+v", len(dnsRules), dnsRules)
 	}
 	if _, ok := dnsRules[0]["process_path_regex"]; !ok || dnsRules[0]["server"] != "direct-dns" {
 		t.Fatalf("unexpected first dns rule: %+v", dnsRules[0])
 	}
-	if dnsRules[4]["action"] != "evaluate" || dnsRules[5]["response_rcode"] != "NXDOMAIN" || dnsRules[6]["action"] != "respond" {
-		t.Fatalf("unexpected split-horizon NXDOMAIN fallback chain: %+v", dnsRules[4:])
+	if dnsRules[4]["query_type"] != "AAAA" || dnsRules[4]["rcode"] != "NOERROR" {
+		t.Fatalf("expected default AAAA NOERROR suppression, got %+v", dnsRules[4])
+	}
+	if dnsRules[5]["action"] != "evaluate" || dnsRules[6]["response_rcode"] != "NXDOMAIN" || dnsRules[7]["action"] != "respond" {
+		t.Fatalf("unexpected split-horizon NXDOMAIN fallback chain: %+v", dnsRules[5:])
 	}
 	outs := withApps["outbounds"].([]object)
 	if outs[len(outs)-1]["tag"] != "direct" {
 		t.Fatalf("missing direct outbound: %+v", outs)
+	}
+}
+
+func TestDefaultIPv4SafeMTUAndQUICOnlyPolicy(t *testing.T) {
+	vlessProf, _, err := parseNode("vless://" + fakeUUID + "@127.0.0.1:12345?encryption=none#Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vCfg, err := configFor(context.Background(), vlessProf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vCfg["inbounds"].([]object)[0]["mtu"] != 1400 {
+		t.Fatalf("expected MTU 1400 on TCP outbound, got %v", vCfg["inbounds"].([]object)[0]["mtu"])
+	}
+	vRules := vCfg["route"].(object)["rules"].([]object)
+	hasRejectV6, hasQuicOnly := false, false
+	for _, r := range vRules {
+		if r["action"] == "reject" && reflect.DeepEqual(r["ip_cidr"], []string{"2000::/3"}) && r["no_drop"] == true {
+			hasRejectV6 = true
+		}
+		if r["action"] == "reject" && r["network"] == "udp" && r["port"] == 443 {
+			if r["protocol"] != "quic" {
+				t.Fatalf("UDP:443 reject must only target QUIC so non-QUIC games work, got %+v", r)
+			}
+			hasQuicOnly = true
+		}
+	}
+	if !hasRejectV6 || !hasQuicOnly {
+		t.Fatalf("expected default IPv6 fast-reject and QUIC-only UDP:443 reject: %+v", vRules)
+	}
+
+	ss := base64.RawURLEncoding.EncodeToString([]byte("2022-blake3-aes-256-gcm:" + base64.StdEncoding.EncodeToString(make([]byte, 32))))
+	ssProf, _, err := parseNode("ss://" + ss + "@127.0.0.1:2083#SS2022")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssCfg, err := configFor(context.Background(), ssProf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range ssCfg["route"].(object)["rules"].([]object) {
+		if r["network"] == "udp" && r["port"] == 443 && r["action"] == "reject" {
+			t.Fatalf("Shadowsocks supports native UDP datagrams and must not reject UDP:443: %+v", r)
+		}
+	}
+
+	spki := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	hy2Prof, _, err := parseNode("hy2://pass@127.0.0.1:8443?sni=ya.ru&spki=" + spki)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hy2Cfg, err := configFor(context.Background(), hy2Prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hy2Cfg["inbounds"].([]object)[0]["mtu"] != 1360 {
+		t.Fatalf("expected MTU 1360 on Hysteria2 outbound, got %v", hy2Cfg["inbounds"].([]object)[0]["mtu"])
 	}
 }

@@ -36,6 +36,32 @@ func (c *child) Stop() {
 		<-c.done
 	})
 }
+
+// FindConflictingPacketInterceptors detects third-party WinDivert DPI tools
+// (external winws.exe or goodbyedpi.exe) that corrupt 0-hop TUN packets when VPN is active.
+func FindConflictingPacketInterceptors() string {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(snapshot)
+	selfPID := uint32(os.Getpid())
+	entry := windows.ProcessEntry32{}
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if entry.ParentProcessID == selfPID || entry.ProcessID == selfPID {
+			continue
+		}
+		name := strings.TrimSpace(windows.UTF16ToString(entry.ExeFile[:]))
+		switch {
+		case strings.EqualFold(name, "winws.exe"):
+			return "zapret (winws.exe)"
+		case strings.EqualFold(name, "goodbyedpi.exe"):
+			return "GoodbyeDPI (goodbyedpi.exe)"
+		}
+	}
+	return ""
+}
 func (Runner) Start(program string, args []string, dir string, input []byte, log string) (core.Process, error) {
 	if strings.EqualFold(filepath.Base(program), "winws.exe") {
 		snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)

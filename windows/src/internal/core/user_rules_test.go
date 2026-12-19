@@ -193,3 +193,44 @@ func TestExcludedAppsNormalizationAndConfigRoundtrip(t *testing.T) {
 		t.Fatalf("rules mismatch: %+v %v", r, err)
 	}
 }
+
+func TestMacAppListAndKillSwitchConfigRoundtrip(t *testing.T) {
+	apps, err := NormalizeMacAppList([]string{
+		` "/Applications/Telegram.app/" `,
+		"/applications/telegram.app",
+		"curl",
+		"/opt/homebrew/bin/python3",
+		"   ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/Applications/Telegram.app", "/opt/homebrew/bin/python3", "curl"}
+	if !reflect.DeepEqual(apps, want) {
+		t.Fatalf("got %v want %v", apps, want)
+	}
+	for _, bad := range []string{"", "/", ".", "..", "bad\napp", "bin/curl", `C:\app.exe`, strings.Repeat("a", 513)} {
+		if _, err := NormalizeMacAppEntry(bad); err == nil {
+			t.Fatalf("accepted invalid macOS entry %q", bad)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	c := DefaultConfig()
+	if !c.KillSwitchVerifyIPEnabled() {
+		t.Fatal("expected KillSwitchVerifyIPEnabled default true")
+	}
+	f := false
+	c.KillSwitchEnabled = true
+	c.KillSwitchStrictGlobal = true
+	c.KillSwitchTerminateOnDrop = true
+	c.KillSwitchVerifyIP = &f
+	c.KillSwitchApps = apps
+	if err := SaveJSON(path, c); err != nil {
+		t.Fatal(err)
+	}
+	loaded := LoadConfig(path)
+	if !loaded.KillSwitchEnabled || !loaded.KillSwitchStrictGlobal || !loaded.KillSwitchTerminateOnDrop || loaded.KillSwitchVerifyIPEnabled() || !reflect.DeepEqual(loaded.KillSwitchApps, want) {
+		t.Fatalf("kill switch config roundtrip mismatch: %+v", loaded)
+	}
+}

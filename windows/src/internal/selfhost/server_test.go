@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -249,5 +250,169 @@ func TestCredentialPathsOnSystemd249(t *testing.T) {
 				t.Errorf("%s: invalid credential path for %s", name, credential)
 			}
 		}
+	}
+}
+
+func TestSSHForwardPoolOvercomesPerConnectionMaxSessions(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Upstream target echo server (simulates 127.0.0.1:11082 VLESS relay).
+	echoLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echoLn.Close()
+	go func() {
+		for {
+			c, aerr := echoLn.Accept()
+			if aerr != nil {
+				return
+			}
+			go func(nc net.Conn) {
+				defer nc.Close()
+				_, _ = io.Copy(nc, nc)
+			}(c)
+		}
+	}()
+
+	var totalSSHConns atomic.Int32
+	sshCfg := &ssh.ServerConfig{
+		PasswordCallback: func(meta ssh.ConnMetadata, pwd []byte) (*ssh.Permissions, error) {
+			if meta.User() == "user" && string(pwd) == "pw" {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("unauthorized")
+		},
+	}
+	sshCfg.AddHostKey(signer)
+
+	sshLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sshLn.Close()
+
+	// Enforce OpenSSH default MaxSessions=10 strictly per SSH connection!
+	go func() {
+		for {
+			raw, aerr := sshLn.Accept()
+			if aerr != nil {
+				return
+			}
+			totalSSHConns.Add(1)
+			go func(nc net.Conn) {
+				defer nc.Close()
+				sconn, chans, reqs, serr := ssh.NewServerConn(nc, sshCfg)
+				if serr != nil {
+					return
+				}
+				defer sconn.Close()
+				go ssh.DiscardRequests(reqs)
+				var activeChans atomic.Int32
+				for newCh := range chans {
+					if newCh.ChannelType() != "direct-tcpip" {
+						_ = newCh.Reject(ssh.UnknownChannelType, "unsupported")
+						continue
+					}
+					if activeChans.Add(1) > 10 {
+						activeChans.Add(-1)
+						_ = newCh.Reject(ssh.ResourceShortage, "MaxSessions 10 exceeded")
+						continue
+					}
+					ch, chReqs, cerr := newCh.Accept()
+					if cerr != nil {
+						activeChans.Add(-1)
+						continue
+					}
+					go ssh.DiscardRequests(chReqs)
+					go func(c ssh.Channel) {
+						defer activeChans.Add(-1)
+						defer c.Close()
+						up, uerr := net.Dial("tcp", echoLn.Addr().String())
+						if uerr != nil {
+							return
+						}
+						defer up.Close()
+						go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
+						_, _ = io.Copy(c, up)
+					}(ch)
+				}
+			}(raw)
+		}
+	}()
+
+	srv := Server{
+		Host:        "127.0.0.1",
+		Port:        sshLn.Addr().(*net.TCPAddr).Port,
+		User:        "user",
+		Password:    "pw",
+		Fingerprint: ssh.FingerprintSHA256(signer.PublicKey()),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	fwd, err := openLoopback(ctx, srv, echoLn.Addr().String())
+	if err != nil {
+		t.Fatalf("openLoopback: %v", err)
+	}
+	defer fwd.Close()
+
+	// Hold 24 simultaneous open channels across the forward (3x above a single connection's cap!).
+	const concurrency = 24
+	readyBarrier := make(chan struct{})
+	errs := make(chan error, concurrency)
+	var opened sync.WaitGroup
+	opened.Add(concurrency)
+	var finished sync.WaitGroup
+	finished.Add(concurrency)
+
+	for i := 0; i < concurrency; i++ {
+		go func(idx int) {
+			defer finished.Done()
+			c, derr := net.DialTimeout("tcp", fwd.Address(), 5*time.Second)
+			if derr != nil {
+				opened.Done()
+				errs <- derr
+				return
+			}
+			defer c.Close()
+			msg := fmt.Sprintf("stream-%02d-ok", idx)
+			if _, werr := c.Write([]byte(msg)); werr != nil {
+				opened.Done()
+				errs <- werr
+				return
+			}
+			buf := make([]byte, len(msg))
+			if _, rerr := io.ReadFull(c, buf); rerr != nil {
+				opened.Done()
+				errs <- rerr
+				return
+			}
+			if string(buf) != msg {
+				opened.Done()
+				errs <- fmt.Errorf("got %q want %q", string(buf), msg)
+				return
+			}
+			opened.Done()
+			<-readyBarrier // Hold channel open while all 24 are live simultaneously!
+		}(i)
+	}
+
+	opened.Wait()
+	close(readyBarrier)
+	finished.Wait()
+	close(errs)
+	for e := range errs {
+		t.Fatalf("concurrent SSH forward stream failed: %v", e)
+	}
+	if totalSSHConns.Load() < 3 {
+		t.Fatalf("expected SSH pool to open >= 3 SSH connections for 24 simultaneous channels, opened %d", totalSSHConns.Load())
 	}
 }

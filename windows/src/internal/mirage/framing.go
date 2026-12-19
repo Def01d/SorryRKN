@@ -92,13 +92,19 @@ func (w *wireCodec) Close() error {
 	return w.rw.Close()
 }
 
+// ErrFrameTooLarge indicates a single frame exceeded MaxFrameBody without advancing AEAD sequence state.
+var ErrFrameTooLarge = errors.New("кадр mirage слишком велик")
+
+// MaxUDPPayload is the largest safe UDP datagram payload that fits inside a single encrypted FrameUDP.
+const MaxUDPPayload = MaxFrameBody - 280
+
 func (w *wireCodec) WriteFrame(f wireFrame) error {
 	payload, err := encodeWireFrame(f)
 	if err != nil {
 		return err
 	}
 	if len(payload) > MaxFrameBody {
-		return fmt.Errorf("кадр mirage слишком велик (%d > %d)", len(payload), MaxFrameBody)
+		return fmt.Errorf("%w (%d > %d)", ErrFrameTooLarge, len(payload), MaxFrameBody)
 	}
 
 	w.writeMu.Lock()
@@ -201,7 +207,7 @@ func encodeWireFrame(f wireFrame) ([]byte, error) {
 
 	case FrameData:
 		if len(f.Data) > MaxFrameBody-7 {
-			return nil, errors.New("фрагмент данных mirage превышает предел")
+			return nil, fmt.Errorf("%w: фрагмент данных превышает предел", ErrFrameTooLarge)
 		}
 		out := make([]byte, 7+len(f.Data))
 		out[0] = FrameData
@@ -228,7 +234,7 @@ func encodeWireFrame(f wireFrame) ([]byte, error) {
 			return nil, err
 		}
 		if 1+4+len(addrBytes)+2+len(f.Data) > MaxFrameBody {
-			return nil, errors.New("UDP-датаграмма mirage превышает предел кадра")
+			return nil, fmt.Errorf("%w: UDP-датаграмма превышает предел кадра", ErrFrameTooLarge)
 		}
 		out := make([]byte, 1+4+len(addrBytes)+2+len(f.Data))
 		out[0] = FrameUDP
