@@ -5,6 +5,17 @@ trap 'echo "Fixture failed at line $LINENO (status $?)" >&2' ERR
 [[ $1 == --isolated-vm && $EUID == 0 ]] || exit 2
 dir=$(dirname "$(realpath "$0")"); script=$dir/provision.sh
 [[ ! -e /etc/sorryrkn-https && ! -e /usr/local/lib/sorryrkn-https && ! -e /etc/systemd/system/sorryrkn-https.service ]] || { echo 'Requires a fresh VM'; exit 1; }
+# GitHub ubuntu-latest runner images may pre-start apache2/nginx or another default listener on 443.
+if ss -Hltn 'sport = :443' | grep -q .; then
+    ss -Hltnp 'sport = :443' >&2 || true
+    for svc in apache2 nginx caddy lighttpd haproxy traefik; do
+        systemctl disable --now "$svc" 2>/dev/null || true
+    done
+    for pid in $(ss -Hltnp 'sport = :443' | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | sort -u); do
+        [ "$pid" -gt 1 ] && kill -TERM "$pid" 2>/dev/null || true
+    done
+    for _ in {1..20}; do ss -Hltn 'sport = :443' | grep -q . || break; sleep .2; done
+fi
 umask 077
 work=$(mktemp -d)
 unit=sorryrkn-https.service
