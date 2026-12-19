@@ -1,14 +1,14 @@
 {
   "platform": "windows-x64",
-  "versionCode": 10903,
-  "versionName": "1.9.3",
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.3/windows/SorryRKN-Windows-1.9.3-Setup.exe",
-  "notes": "Windows учитывает отсутствие IPv6 на VPS при работе через SSH. Если сайты зависают, включите «Свой сервер» → «Мираж и HTTPS-реле через SSH», сохраните и переподключитесь. В проверке маршрута появится пометка «VPS только с IPv4», если это ваш случай.",
-  "size": 44180708,
-  "sha256": "b0a659c70191c40e979ddde0bc4836e1d852ddfa013d74815e1377565f3d25aa",
-  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTAzLCJ2ZXJzaW9uTmFtZSI6IjEuOS4zIiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuMy93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjMtU2V0dXAuZXhlIiwibm90ZXMiOiJXaW5kb3dzINGD0YfQuNGC0YvQstCw0LXRgiDQvtGC0YHRg9GC0YHRgtCy0LjQtSBJUHY2INC90LAgVlBTINC/0YDQuCDRgNCw0LHQvtGC0LUg0YfQtdGA0LXQtyBTU0guINCV0YHQu9C4INGB0LDQudGC0Ysg0LfQsNCy0LjRgdCw0Y7Rgiwg0LLQutC70Y7Rh9C40YLQtSDCq9Ch0LLQvtC5INGB0LXRgNCy0LXRgMK7IOKGkiDCq9Cc0LjRgNCw0LYg0LggSFRUUFMt0YDQtdC70LUg0YfQtdGA0LXQtyBTU0jCuywg0YHQvtGF0YDQsNC90LjRgtC1INC4INC/0LXRgNC10L/QvtC00LrQu9GO0YfQuNGC0LXRgdGMLiDQkiDQv9GA0L7QstC10YDQutC1INC80LDRgNGI0YDRg9GC0LAg0L/QvtGP0LLQuNGC0YHRjyDQv9C+0LzQtdGC0LrQsCDCq1ZQUyDRgtC+0LvRjNC60L4g0YEgSVB2NMK7LCDQtdGB0LvQuCDRjdGC0L4g0LLQsNGIINGB0LvRg9GH0LDQuS4iLCJzaXplIjo0NDE4MDcwOCwic2hhMjU2IjoiYjBhNjU5YzcwMTkxYzQwZTk3OWRkZGUwYmM0ODM2ZTFkODUyZGRmYTAxM2Q3NDgxNWUxMzc3NTY1ZjNkMjVhYSJ9",
+  "versionCode": 10904,
+  "versionName": "1.9.4",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4-Setup.exe",
+  "notes": "Исправлены зависания сайтов и онлайн-игр на IPv4-only серверах во всех режимах VPN. Для режима «VPN через SSH» добавлен пул параллельных SSH-соединений против лимита MaxSessions 10. Обновлён протокол SRKN-Mirage v1.1.0 (SNI ya.ru и устойчивый UDP для игр), добавлена точечная фильтрация только QUIC на UDP:443 при MTU 1400 и защита от конфликтов со сторонними WinDivert-программами",
+  "size": 43950654,
+  "sha256": "f16edc9c7038c19648217a1656707559827ab6c29f5ab7c057d7eafb2bb82e1b",
+  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTA0LCJ2ZXJzaW9uTmFtZSI6IjEuOS40IiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuNC93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjQtU2V0dXAuZXhlIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3RiyDQt9Cw0LLQuNGB0LDQvdC40Y8g0YHQsNC50YLQvtCyINC4INC+0L3Qu9Cw0LnQvS3QuNCz0YAg0L3QsCBJUHY0LW9ubHkg0YHQtdGA0LLQtdGA0LDRhSDQstC+INCy0YHQtdGFINGA0LXQttC40LzQsNGFIFZQTi4g0JTQu9GPINGA0LXQttC40LzQsCDCq1ZQTiDRh9C10YDQtdC3IFNTSMK7INC00L7QsdCw0LLQu9C10L0g0L/Rg9C7INC/0LDRgNCw0LvQu9C10LvRjNC90YvRhSBTU0gt0YHQvtC10LTQuNC90LXQvdC40Lkg0L/RgNC+0YLQuNCyINC70LjQvNC40YLQsCBNYXhTZXNzaW9ucyAxMC4g0J7QsdC90L7QstC70ZHQvSDQv9GA0L7RgtC+0LrQvtC7IFNSS04tTWlyYWdlIHYxLjEuMCAoU05JIHlhLnJ1INC4INGD0YHRgtC+0LnRh9C40LLRi9C5IFVEUCDQtNC70Y8g0LjQs9GAKSwg0LTQvtCx0LDQstC70LXQvdCwINGC0L7Rh9C10YfQvdCw0Y8g0YTQuNC70YzRgtGA0LDRhtC40Y8g0YLQvtC70YzQutC+IFFVSUMg0L3QsCBVRFA6NDQzINC/0YDQuCBNVFUgMTQwMCDQuCDQt9Cw0YnQuNGC0LAg0L7RgiDQutC+0L3RhNC70LjQutGC0L7QsiDRgdC+INGB0YLQvtGA0L7QvdC90LjQvNC4IFdpbkRpdmVydC3Qv9GA0L7Qs9GA0LDQvNC80LDQvNC4Iiwic2l6ZSI6NDM5NTA2NTQsInNoYTI1NiI6ImYxNmVkYzljNzAzOGMxOTY0ODIxN2ExNjU2NzA3NTU5ODI3YWI2YzI5ZjVhYjdjMDU3ZDdlYWZiMmJiODJlMWIifQ==",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1797495058,
-  "expires": 1813047058,
-  "signature": "MEUCIEF63iTzqINL1VNKEbullWV/ypBmIDsalkAPKDbAE84pAiEApK3BHQzwPSLv78C8FoJ/1XMKveOBsrPOloC17ORHjvo="
+  "signedAt": 1797718063,
+  "expires": 1813270063,
+  "signature": "MEYCIQDqSja1NZF6GllJmQX1bzl12/t5EFjlVHA5MuzjCc/GqgIhAJa9Mn0I2pC5iqe+FwvSLsONG6CztjRm/xGx6ieot153"
 }
