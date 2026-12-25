@@ -34,6 +34,10 @@ type Options struct {
 	// By default (false), AAAA is answered with empty NOERROR and public IPv6
 	// is fast-rejected inside TUN so IPv4-only VPSes and ISPs never hang.
 	AllowIPv6 bool
+	// DirectDNSServer optionally pins direct-dns to the real physical upstream
+	// IPv4 DNS server (used on macOS when system DNS is pointed at TUN gateway
+	// 198.19.254.2, preventing direct-dns from looping back into TUN).
+	DirectDNSServer string
 }
 
 func hasPublicIPv6() bool {
@@ -271,10 +275,14 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 	cfg["inbounds"] = inbounds
 	outs := cfg["outbounds"].([]object)
 	cfg["outbounds"] = append(outs, object{"type": "direct", "tag": "direct"})
+	directDNS := object{"type": "local", "tag": "direct-dns"}
+	if ip := net.ParseIP(strings.TrimSpace(opts.DirectDNSServer)); ip != nil && ip.To4() != nil {
+		directDNS = object{"type": "udp", "server": ip.To4().String(), "detour": "direct", "tag": "direct-dns"}
+	}
 	cfg["dns"] = object{
 		"servers": []object{
 			dns,
-			object{"type": "local", "tag": "direct-dns"},
+			directDNS,
 		},
 		"rules": dnsRules,
 		"final": "remote",

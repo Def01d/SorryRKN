@@ -110,6 +110,7 @@ type DarwinController struct {
 	mirageCli     *mirage.Client
 	bridgeCancel  context.CancelFunc
 	pf            platform.PFShield
+	dns           *platform.DarwinDNS
 	watchCancel   context.CancelFunc
 	sessionGen    uint64
 	sessionCtx    context.Context
@@ -139,9 +140,12 @@ func (e realIPLeakError) Error() string {
 }
 
 func NewDarwinController(singBoxPath string, enablePF bool) *DarwinController {
+	dnsMgr := platform.NewDarwinDNS(enablePF)
+	dnsMgr.RecoverIfNeeded()
 	return &DarwinController{
 		singBoxPath:            singBoxPath,
 		enablePF:               enablePF,
+		dns:                    dnsMgr,
 		state:                  KSStateOff,
 		DetectRealIPFn:         DetectDirectPublicIP,
 		DetectConflictingVPNFn: platform.DetectConflictingMacVPN,
@@ -506,7 +510,11 @@ func (d *DarwinController) stopEngineLocked() {
 	d.mirageCli = nil
 	bCancel := d.bridgeCancel
 	d.bridgeCancel = nil
+	dnsMgr := d.dns
 	d.mu.Unlock()
+	if dnsMgr != nil {
+		dnsMgr.Restore()
+	}
 	if c != nil {
 		d.terminateChild(c)
 	}
@@ -706,12 +714,17 @@ func (d *DarwinController) connectVPNInternal(ctx context.Context, opts DarwinOp
 		verifyPort, verifyUser, verifyPass = p, u, pw
 	}
 
+	origPhysicalDNS := ""
+	if d.dns != nil {
+		origPhysicalDNS = d.dns.DetectPhysicalIPv4DNS()
+	}
 	tunnelOpts := Options{
 		ExcludedApps:      opts.ExcludedApps,
 		DirectDomains:     opts.DirectDomains,
 		VerifyInboundPort: verifyPort,
 		VerifyInboundUser: verifyUser,
 		VerifyInboundPass: verifyPass,
+		DirectDNSServer:   origPhysicalDNS,
 	}
 	if opts.KillSwitchEnabled {
 		tunnelOpts.KillSwitchApps = opts.KillSwitchApps
@@ -804,9 +817,16 @@ func (d *DarwinController) connectVPNInternal(ctx context.Context, opts DarwinOp
 		}
 	}
 
+	if d.dns != nil {
+		d.dns.Activate("198.19.254.2")
+	}
+
 	d.mu.Lock()
 	if d.sessionGen != gen {
 		d.mu.Unlock()
+		if d.dns != nil {
+			d.dns.Restore()
+		}
 		d.terminateChild(child)
 		bridgeCancel()
 		if bridge != nil {

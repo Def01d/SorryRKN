@@ -11,6 +11,7 @@ struct ServersView: View {
     @State private var user: String = "root"
     @State private var keyPath: String = ""
     @State private var password: String = ""
+    @State private var editingHasSavedPass: Bool = false
     @State private var showingEditor: Bool = false
 
     @State private var pendingActionServerID: String = ""
@@ -41,6 +42,7 @@ struct ServersView: View {
                         user = "root"
                         keyPath = ""
                         password = ""
+                        editingHasSavedPass = false
                         showingEditor = true
                     }
                     .buttonStyle(.borderedProminent)
@@ -93,10 +95,15 @@ struct ServersView: View {
                                     user = srv.user
                                     keyPath = srv.keyPath ?? ""
                                     password = ""
+                                    editingHasSavedPass = srv.hasPassword == true
                                     showingEditor = true
                                 }
                                 Button("Проверить статусы") {
                                     triggerAction(serverID: srv.id, action: "fleet-status")
+                                }
+                                .disabled(store.busy)
+                                Button("Сбросить ключ SSH") {
+                                    Task { await store.forgetServerPin(id: srv.id) }
                                 }
                                 .disabled(store.busy)
                                 Button("Удалить из программы") {
@@ -143,6 +150,12 @@ struct ServersView: View {
                                             }
                                             .buttonStyle(.borderedProminent)
                                             .tint(SRKNTheme.green)
+                                            .disabled(store.busy)
+                                        }
+                                        if status == "running" {
+                                            Button("Остановить") {
+                                                triggerAction(serverID: srv.id, action: actionName(for: spec.key, kind: "stop"))
+                                            }
                                             .disabled(store.busy)
                                         }
                                         if status != "missing" {
@@ -213,7 +226,10 @@ struct ServersView: View {
                     TextField("Порт", text: $port).frame(width: 70)
                 }
                 TextField("Пользователь SSH", text: $user)
-                SecureField("Пароль SSH (шифруется в Keychain)", text: $password)
+                SecureField(
+                    editingHasSavedPass ? "Пароль сохранён (оставьте пустым, чтобы не менять)" : "Пароль SSH (шифруется в Keychain)",
+                    text: $password
+                )
                 TextField("Путь к приватному ключу (необязательно)", text: $keyPath)
                 HStack {
                     Button("Отмена") { showingEditor = false }
@@ -256,16 +272,22 @@ struct ServersView: View {
     private func actionName(for proto: String, kind: String) -> String {
         switch (proto, kind) {
         case ("mirage", "install"): return "mirage-on"
+        case ("mirage", "stop"): return "mirage-off"
         case ("mirage", "purge"): return "mirage-purge"
         case ("reality", "install"): return "reality-on"
+        case ("reality", "stop"): return "reality-off"
         case ("reality", "purge"): return "reality-purge"
         case ("https", "install"): return "https-on"
+        case ("https", "stop"): return "https-off"
         case ("https", "purge"): return "https-purge"
         case ("hy2", "install"): return "hy2-on"
+        case ("hy2", "stop"): return "hy2-off"
         case ("hy2", "purge"): return "hy2-purge"
         case ("grpc", "install"): return "grpc-on"
+        case ("grpc", "stop"): return "grpc-off"
         case ("grpc", "purge"): return "grpc-purge"
         case ("ss2022", "install"): return "ss2022-on"
+        case ("ss2022", "stop"): return "ss2022-off"
         case ("ss2022", "purge"): return "ss2022-purge"
         default: return proto
         }

@@ -416,3 +416,67 @@ func TestSSHForwardPoolOvercomesPerConnectionMaxSessions(t *testing.T) {
 		t.Fatalf("expected SSH pool to open >= 3 SSH connections for 24 simultaneous channels, opened %d", totalSSHConns.Load())
 	}
 }
+
+func TestKeyboardInteractiveAuthFallback(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kbdUses atomic.Int32
+	cfg := &ssh.ServerConfig{
+		KeyboardInteractiveCallback: func(conn ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			kbdUses.Add(1)
+			answers, err := client(conn.User(), "", []string{"Password: "}, []bool{false})
+			if err != nil || len(answers) != 1 || answers[0] != "kbd-secret" {
+				return nil, fmt.Errorf("bad kbd password")
+			}
+			return nil, nil
+		},
+	}
+	cfg.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			raw, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer raw.Close()
+				sc, chans, reqs, err := ssh.NewServerConn(raw, cfg)
+				if err != nil {
+					return
+				}
+				defer sc.Close()
+				go ssh.DiscardRequests(reqs)
+				for range chans {
+				}
+			}()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv := Server{
+		Host:        "127.0.0.1",
+		Port:        ln.Addr().(*net.TCPAddr).Port,
+		User:        "root",
+		Password:    "kbd-secret",
+		Fingerprint: ssh.FingerprintSHA256(signer.PublicKey()),
+	}
+	cli, err := verifiedSSH(ctx, srv)
+	if err != nil {
+		t.Fatalf("verifiedSSH keyboard-interactive failed: %v", err)
+	}
+	_ = cli.Close()
+	if kbdUses.Load() != 1 {
+		t.Fatalf("expected 1 keyboard-interactive auth, got %d", kbdUses.Load())
+	}
+}

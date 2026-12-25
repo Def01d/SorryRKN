@@ -7,7 +7,7 @@ state=/etc/sorryrkn-mirage
 lib=/usr/local/lib/sorryrkn-mirage
 unit=sorryrkn-mirage.service
 unitfile=/etc/systemd/system/$unit
-release_tag=mirage-v1.1.0
+release_tag=mirage-v1.2.0
 die() { printf 'SRKN_ERROR: %s\n' "$1" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] || die "Root and systemd on the VPS are required."
@@ -101,11 +101,11 @@ trap 'rm -rf -- "$tmp"' EXIT
 case "$(uname -m)" in
     x86_64|amd64)
         arch=amd64
-        digest=b94599d10cb280c229c59e123076eea8f5966188be519c9dfe6dd96da5571819
+        digest=d570371715724a24e5122d0dfe9bb97775fb6569d2f0bd6ef466843dbc9c9273
         ;;
     aarch64|arm64)
         arch=arm64
-        digest=1b9a5588e01a6b46094856a90887ef5a2ed334d49dee20cda29317871146da38
+        digest=8cf50b0c1b27b215e65c91894f4023e0d8394fdd40e31df5d83cbacf6bb619fa
         ;;
     *) die "Unsupported VPS CPU architecture for Mirage.";;
 esac

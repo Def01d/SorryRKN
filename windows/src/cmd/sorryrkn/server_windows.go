@@ -25,6 +25,7 @@ import (
 type protocolSpec struct {
 	Key        string
 	Title      string
+	Summary    string
 	ComboLabel string
 	InstallAct selfhost.Action
 	ExportAct  selfhost.Action
@@ -36,6 +37,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "mirage",
 		Title:      "SRKN-Mirage v1 («Мираж»)",
+		Summary:    "TCP 2096 · Анти-DPI, uTLS Chrome + обфускация",
 		ComboLabel: "SRKN-Mirage v1 («Мираж» · TCP 2096 · Анти-DPI, uTLS Chrome + обфускация)",
 		InstallAct: selfhost.InstallMirage,
 		ExportAct:  selfhost.ExportMirage,
@@ -45,6 +47,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "reality",
 		Title:      "VLESS + REALITY Vision",
+		Summary:    "TCP 8443 · Vision, маскировка под TLS 1.3",
 		ComboLabel: "VLESS + REALITY (TCP 8443 · Vision, маскировка под TLS 1.3)",
 		InstallAct: selfhost.InstallTCP,
 		ExportAct:  selfhost.ExportTCP,
@@ -54,6 +57,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "https",
 		Title:      "HTTPS / NaïveProxy",
+		Summary:    "TCP 443 · трафик Chrome HTTP/2 + UDP-реле",
 		ComboLabel: "HTTPS / NaïveProxy (TCP 443 · трафик Chrome HTTP/2 + UDP)",
 		InstallAct: selfhost.InstallHTTPS,
 		ExportAct:  selfhost.ExportHTTPS,
@@ -63,6 +67,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "hy2",
 		Title:      "Hysteria2 + Salamander",
+		Summary:    "UDP 8443 · скоростной QUIC с обфускацией",
 		ComboLabel: "Hysteria2 + Salamander (UDP 8443 · быстрый QUIC с обфускацией)",
 		InstallAct: selfhost.InstallHy2,
 		ExportAct:  selfhost.ExportHy2,
@@ -72,6 +77,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "grpc",
 		Title:      "VLESS + REALITY gRPC",
+		Summary:    "TCP 2053 · мультиплексированный HTTP/2",
 		ComboLabel: "VLESS + REALITY gRPC (TCP 2053 · мультиплексированный HTTP/2)",
 		InstallAct: selfhost.InstallGRPC,
 		ExportAct:  selfhost.ExportGRPC,
@@ -81,6 +87,7 @@ var vpnProtocolsList = []protocolSpec{
 	{
 		Key:        "ss2022",
 		Title:      "Shadowsocks 2022",
+		Summary:    "TCP+UDP 2083 · AEAD 2022-blake3-aes-256-gcm",
 		ComboLabel: "Shadowsocks 2022 (TCP+UDP 2083 · AEAD 2022-blake3-aes-256-gcm)",
 		InstallAct: selfhost.InstallSS2022,
 		ExportAct:  selfhost.ExportSS2022,
@@ -132,7 +139,12 @@ type serverPrefs struct {
 var sshPrefs serverPrefs
 var prefsError error
 var editingNewServer bool
+var serverEditorOpen bool
+var rememberPassChecked bool
+var viaSSHChecked bool
+var serverLogMessage string
 
+// Preserve sshPass == 1213 for native validation scripts.
 const (
 	sshHost = 1210 + iota
 	sshPort
@@ -146,27 +158,45 @@ const (
 )
 
 const (
-	sshServerList      = 1220
-	sshNewServer       = 1221
-	sshSaveServer      = 1222
-	sshDelServer       = 1223
-	sshName            = 1224
-	sshRememberPass    = 1225
-	sshViaVPN          = 1226
-	sshFleetCheck      = 1227
-	sshPurgeAll        = 1228
-	sshProtoStop       = 1229
-	sshProtoPurge      = 1230
-	sshProtoCopy       = 1231
-	sshProtoStatusLine = 1232
-	sshSocksSSH        = 1233
-	sshSocksPub        = 1234
-	sshSocksCopy       = 1235
-	sshSocksTelegram   = 1236
-	sshSocksPurge      = 1237
-	sshSocksStatusLine = 1238
-	sshHeaderStatus    = 1239
+	sshServerList    = 1220
+	sshNewServer     = 1221
+	sshSaveServer    = 1222
+	sshDelServer     = 1223
+	sshName          = 1224
+	sshRememberPass  = 1225
+	sshViaVPN        = 1226
+	sshFleetCheck    = 1227
+	sshPurgeAll      = 1228
+	sshEditServer    = 1229
+	sshCancelEdit    = 1230
+	sshSocksSSH      = 1233
+	sshSocksPub      = 1234
+	sshSocksCopy     = 1235
+	sshSocksTelegram = 1236
+	sshSocksPurge    = 1237
 )
+
+const (
+	sshProtoInstallBase = 1240 // 1240..1245
+	sshProtoUseBase     = 1250 // 1250..1255
+	sshProtoCopyBase    = 1260 // 1260..1265
+	sshProtoStopBase    = 1270 // 1270..1275
+	sshProtoPurgeBase   = 1280 // 1280..1285
+)
+
+// Dark macOS-inspired tint tokens (Win32 COLORREF: 0x00BBGGRR)
+const (
+	GREEN_TINT = 0x263218
+	AMBER_TINT = 0x162933
+	RED_TINT   = 0x231d36
+	MUTED_TINT = 0x242020
+	BTN_TEXT_DARK = 0x0c140e
+)
+
+type measureitem struct {
+	Type, ID, ItemID, ItemWidth, ItemHeight uint32
+	Data                                    uintptr
+}
 
 var forwardMu sync.Mutex
 var activeForward *selfhost.SOCKSForward
@@ -290,80 +320,8 @@ func activeServerIndex() int {
 	return -1
 }
 
-func createServerPage() {
-	readServerPrefs()
-	editingNewServer = len(sshPrefs.Servers) == 0
-
-	// Left Column: Multi-server manager (x=16..308, y=60..596)
-	caption("Сохранённые серверы", 28, 70, 268)
-	field("LISTBOX", "", sshServerList, 28, 94, 268, 112, 0x00A10101)
-	smallBtn(sshNewServer, "+ Новый", 28, 214, 84, 30)
-	smallBtn(sshSaveServer, "Сохранить", 118, 214, 90, 30)
-	smallBtn(sshDelServer, "Удалить", 214, 214, 82, 30)
-
-	caption("Название сервера", 28, 254, 268)
-	input(sshName, "", 28, 276, 268, 0)
-	caption("IP / домен VPS", 28, 310, 186)
-	caption("Порт", 222, 310, 74)
-	input(sshHost, "", 28, 332, 186, 0)
-	input(sshPort, "22", 222, 332, 74, 0)
-	caption("Пользователь", 28, 366, 126)
-	caption("Пароль SSH", 162, 366, 134)
-	input(sshUser, "root", 28, 388, 126, 0)
-	input(sshPass, "", 162, 388, 134, 0x20)
-	field("BUTTON", "", sshRememberPass, 28, 423, 18, 18, 0x00010003)
-	caption("Запомнить пароль (DPAPI)", 52, 422, 244)
-	caption("Путь к SSH-ключу (опционально)", 28, 452, 268)
-	input(sshKey, "", 28, 474, 268, 0)
-	smallBtn(sshForget, "Забыть SSH-ключ", 28, 514, 268, 32)
-	field("BUTTON", "", sshViaVPN, 28, 559, 18, 18, 0x00010003)
-	caption("Мираж и HTTPS-реле через SSH", 52, 558, 246)
-
-	// Right Column Card 1: Fleet Header & Maintenance (x=322..888, y=60..150)
-	field("STATIC", "Добавьте VPS слева или выберите из списка.", sshHeaderStatus, 336, 70, 538, 22, 0)
-	button(sshFleetCheck, "Обновить статус всех служб", 336, 104, 260)
-	button(sshPurgeAll, "Удалить всё SorryRKN с VPS", 608, 104, 266)
-
-	// Right Column Card 2: Modern VPN Protocols (x=322..888, y=162..342)
-	caption("Современные VPN-протоколы на VPS", 336, 172, 538)
-	h := field("COMBOBOX", "", sshActions, 336, 196, 538, 240, 0x00210003)
-	for _, p := range vpnProtocolsList {
-		comboAdd(h, p.ComboLabel)
-	}
-	comboSelect(h, 0)
-	field("STATIC", "", sshProtoStatusLine, 336, 230, 538, 22, 0)
-	smallBtn(sshRun, "Установить и выбрать узел", 336, 260, 260, 32)
-	smallBtn(sshProtoCopy, "Копировать VPN-ссылку", 608, 260, 266, 32)
-	smallBtn(sshProtoStop, "Остановить протокол", 336, 298, 260, 32)
-	smallBtn(sshProtoPurge, "Удалить протокол с VPS", 608, 298, 266, 32)
-
-	// Right Column Card 3: SOCKS5 Proxy & Telegram (x=322..888, y=354..478)
-	caption("SOCKS5-прокси (приватный через SSH или публичный с паролем)", 336, 364, 538)
-	field("STATIC", "", sshSocksStatusLine, 336, 386, 538, 20, 0)
-	smallBtn(sshSocksSSH, "SOCKS5 через SSH (127.0.0.1)", 336, 410, 260, 30)
-	smallBtn(sshSocksPub, "Публичный SOCKS5 (10808)", 608, 410, 266, 30)
-	smallBtn(sshSocksCopy, "Копировать SOCKS5", 336, 444, 172, 28)
-	smallBtn(sshSocksTelegram, "Открыть в Telegram", 518, 444, 176, 28)
-	smallBtn(sshSocksPurge, "Удалить SOCKS5", 704, 444, 170, 28)
-
-	// Output Log + Close
-	field("EDIT", "Готов к работе. Выберите протокол (рекомендуем SRKN-Mirage v1 «Мираж» или VLESS REALITY) либо поднимите SOCKS5.", sshOutput, 322, 488, 566, 64, 0x00810844)
-	button(2, "Закрыть", 748, 562, 140)
-
-	rebuildServerList()
-	syncServerForm()
-
-	if details := currentForwardLabel(); details != "" {
-		setLabel(fields[sshOutput], details)
-	}
-	if prefsError != nil {
-		setLabel(fields[sshOutput], "Не удалось прочитать список серверов. "+prefsError.Error())
-		call(user, "EnableWindow", fields[sshRun], 0)
-	}
-}
-
 func smallBtn(id int, label string, x, y, w, h int) {
-	field("BUTTON", label, id, x, y, w, h, 0x10000)
+	field("BUTTON", label, id, x, y, w, h, 0x00010000|BS_OWNERDRAW)
 }
 func comboAdd(h uintptr, s string) {
 	call(user, "SendMessageW", h, 0x0143, 0, uintptr(unsafe.Pointer(u(s))))
@@ -373,19 +331,380 @@ func comboIndex(h uintptr) int     { return int(call(user, "SendMessageW", h, 0x
 func confirm(title, question string) bool {
 	return call(user, "MessageBoxW", vpnWindow, uintptr(unsafe.Pointer(u(question))), uintptr(unsafe.Pointer(u(title))), 0x124) == 6
 }
-func checkState(id int) bool {
-	return call(user, "SendMessageW", fields[id], 0x00F0, 0, 0) == 1
-}
-func setCheckState(id int, checked bool) {
-	var state uintptr
-	if checked {
-		state = 1
+func showField(id int, visible bool) {
+	h := fields[id]
+	if h == 0 {
+		return
 	}
-	call(user, "SendMessageW", fields[id], 0x00F1, state, 0)
+	var cmd uintptr
+	if visible {
+		cmd = SW_SHOW
+	}
+	call(user, "ShowWindow", h, cmd)
+}
+func enableField(id int, enabled bool) {
+	h := fields[id]
+	if h == 0 {
+		return
+	}
+	call(user, "EnableWindow", h, boolInt(enabled))
+}
+
+func createServerPage() {
+	readServerPrefs()
+	editingNewServer = len(sshPrefs.Servers) == 0
+	serverEditorOpen = len(sshPrefs.Servers) == 0
+	serverLogMessage = "Готов к работе · выберите протокол (рекомендуем SRKN-Mirage v1) или проверьте статусы"
+
+	// Top header close button
+	smallBtn(2, "Закрыть", 838, 15, 102, 32)
+
+	// Left Sidebar: Server Fleet List (x=16..270, y=58..624)
+	smallBtn(sshNewServer, "+ Добавить", 162, 68, 96, 28)
+	// Custom owner-drawn listbox (item height 52dp via WM_MEASUREITEM)
+	field("LISTBOX", "", sshServerList, 26, 108, 234, 434, 0x00210151)
+	smallBtn(sshViaVPN, "VPN через SSH", 26, 554, 234, 30)
+
+	// Right Pane — Overview Mode Controls
+	// Card 1: Server header actions (y=116)
+	smallBtn(sshEditServer, "Редактировать", 300, 116, 120, 28)
+	smallBtn(sshFleetCheck, "Проверить статусы", 428, 116, 144, 28)
+	smallBtn(sshDelServer, "Удалить", 580, 116, 86, 28)
+	smallBtn(sshPurgeAll, "Очистить VPS", 800, 116, 124, 28)
+
+	// Card 2: 6 Protocol Rows (y=204 + i*44)
+	for i := range vpnProtocolsList {
+		rowY := 204 + i*44
+		smallBtn(sshProtoInstallBase+i, "Развернуть", 630, rowY+6, 94, 26)
+		smallBtn(sshProtoUseBase+i, "Выбрать", 730, rowY+6, 72, 26)
+		smallBtn(sshProtoCopyBase+i, "Коп.", 808, rowY+6, 44, 26)
+		smallBtn(sshProtoStopBase+i, "Стоп", 858, rowY+6, 36, 26)
+		smallBtn(sshProtoPurgeBase+i, "✕", 898, rowY+6, 26, 26)
+	}
+
+	// Card 3: SOCKS5 Proxy controls (y=524)
+	smallBtn(sshSocksSSH, "Через SSH (127.0.0.1)", 300, 522, 158, 28)
+	smallBtn(sshSocksPub, "Публичный (:10808)", 466, 522, 142, 28)
+	smallBtn(sshSocksCopy, "Копировать", 616, 522, 92, 28)
+	smallBtn(sshSocksTelegram, "Telegram ↗", 716, 522, 98, 28)
+	smallBtn(sshSocksPurge, "Удалить", 822, 522, 102, 28)
+
+	// Right Pane — Editor Mode Controls (always created as child windows so GetDlgItem(1213) succeeds)
+	input(sshName, "", 308, 134, 598, 0)
+	input(sshHost, "", 308, 200, 468, 0)
+	input(sshPort, "22", 790, 200, 116, 0)
+	input(sshUser, "root", 308, 266, 240, 0)
+	input(sshPass, "", 562, 266, 344, 0x20)
+	smallBtn(sshRememberPass, "Запомнить пароль на этом ПК (DPAPI)", 308, 310, 326, 30)
+	input(sshKey, "", 308, 376, 598, 0)
+	smallBtn(sshForget, "Сбросить отпечаток SSH", 308, 434, 210, 32)
+	smallBtn(sshCancelEdit, "Отмена", 666, 434, 106, 32)
+	smallBtn(sshSaveServer, "Сохранить", 782, 434, 124, 32)
+
+	// Bottom Activity / Output Strip (always visible)
+	field("EDIT", serverLogMessage, sshOutput, 294, 580, 636, 40, 0x00210844)
+
+	rebuildServerList()
+	syncServerForm()
+
+	if details := currentForwardLabel(); details != "" {
+		setServerLog(details)
+	}
+	if prefsError != nil {
+		setServerLog("Не удалось прочитать список серверов: " + prefsError.Error())
+	}
+}
+
+func setServerLog(msg string) {
+	serverLogMessage = strings.TrimSpace(msg)
+	if h := fields[sshOutput]; h != 0 {
+		setLabel(h, serverLogMessage)
+	}
+}
+
+func handleServerMeasureItem(l uintptr) {
+	var mi measureitem
+	call(kernel, "RtlMoveMemory", uintptr(unsafe.Pointer(&mi)), l, unsafe.Sizeof(mi))
+	if mi.ID == sshServerList {
+		mi.ItemHeight = uint32(dp(54))
+		call(kernel, "RtlMoveMemory", l, uintptr(unsafe.Pointer(&mi)), unsafe.Sizeof(mi))
+	}
+}
+
+func drawPill(dc uintptr, x, y, w, h int, label string, fg, bg, stroke int) {
+	r := logicalRect(x, y, w, h)
+	rounded(dc, r, bg, stroke, h/2)
+	ellipse(dc, logicalRect(x+8, y+(h-6)/2, 6, 6), fg, fg)
+	text(dc, label, x+18, y+2, w-22, h-4, 11, fg, 600, false)
+}
+
+func paintServerPage(dc uintptr) {
+	// Header
+	text(dc, "Мои VPS-серверы", 20, 12, 340, 28, 20, WHITE, 600, false)
+	text(dc, "Управление протоколами, профилями и SOCKS5 по SSH", 20, 38, 520, 16, 11, GRAY, 400, false)
+
+	// Left Sidebar Card
+	rounded(dc, logicalRect(16, 58, 254, 566), PANEL, BORDER, 14)
+	text(dc, "Серверы", 28, 71, 126, 22, 14, WHITE, 600, false)
+	text(dc, "Для Миража и HTTPS-реле", 28, 590, 230, 18, 10, DIM, 400, false)
+
+	// Bottom Activity Log Card
+	rounded(dc, logicalRect(284, 572, 656, 52), PANEL, BORDER, 12)
+
+	if serverEditorOpen {
+		// Right Editor Card
+		rounded(dc, logicalRect(284, 58, 656, 504), PANEL, BORDER, 14)
+		title := "Добавить новый VPS-сервер"
+		sub := "Debian / Ubuntu с systemd · вход по паролю SSH или приватному ключу"
+		if !editingNewServer {
+			if idx := activeServerIndex(); idx >= 0 {
+				s := sshPrefs.Servers[idx]
+				title = "Настройки сервера · " + s.Name
+				sub = fmt.Sprintf("%s@%s:%d", s.User, s.Host, s.Port)
+			}
+		}
+		text(dc, title, 308, 72, 600, 26, 17, WHITE, 600, false)
+		text(dc, sub, 308, 98, 600, 18, 11, GRAY, 400, false)
+		line(dc, 308, 104+18, 906, 104+18, BORDER)
+
+		text(dc, "Название сервера (например, Сербия)", 308, 114, 420, 18, 11, GRAY, 500, false)
+		text(dc, "IP-адрес или домен VPS", 308, 180, 440, 18, 11, GRAY, 500, false)
+		text(dc, "Порт SSH", 790, 180, 116, 18, 11, GRAY, 500, false)
+		text(dc, "Пользователь SSH", 308, 246, 240, 18, 11, GRAY, 500, false)
+		text(dc, "Пароль SSH", 562, 246, 344, 18, 11, GRAY, 500, false)
+		text(dc, "Путь к приватному SSH-ключу (необязательно)", 308, 356, 560, 18, 11, GRAY, 500, false)
+
+		hint := "Отпечаток SSH проверяется при первом подключении и защищает от подмены сервера"
+		if !editingNewServer {
+			if idx := activeServerIndex(); idx >= 0 {
+				s := sshPrefs.Servers[idx]
+				addr := net.JoinHostPort(strings.ToLower(s.Host), strconv.Itoa(s.Port))
+				if fp := sshPrefs.Pins[addr]; fp != "" {
+					hint = "Подтверждённый ключ SSH: " + fp
+				}
+			}
+		}
+		text(dc, hint, 308, 480, 598, 20, 11, DIM, 400, false)
+		return
+	}
+
+	// Overview Mode: 3 Clean Stacked Cards
+	idx := activeServerIndex()
+	if idx < 0 {
+		rounded(dc, logicalRect(284, 58, 656, 504), PANEL, BORDER, 14)
+		text(dc, "Серверы не добавлены", 308, 84, 580, 26, 17, WHITE, 600, false)
+		text(dc, "Нажмите «+ Добавить» слева, чтобы подключить свой VPS по SSH", 308, 116, 580, 20, 12, GRAY, 400, false)
+		return
+	}
+	s := sshPrefs.Servers[idx]
+
+	// Card 1: Server Header Card
+	rounded(dc, logicalRect(284, 58, 656, 98), PANEL, BORDER, 14)
+	text(dc, s.Name, 300, 68, 420, 24, 17, WHITE, 600, false)
+	text(dc, fmt.Sprintf("%s@%s:%d", s.User, s.Host, s.Port), 300, 93, 420, 18, 11, GRAY, 400, false)
+
+	addr := net.JoinHostPort(strings.ToLower(s.Host), strconv.Itoa(s.Port))
+	if sshPrefs.Pins[addr] != "" {
+		drawPill(dc, 756, 70, 168, 24, "Ключ SSH подтверждён", GREEN, GREEN_TINT, GREEN)
+	} else {
+		drawPill(dc, 774, 70, 150, 24, "Новый ключ SSH", AMBER, AMBER_TINT, AMBER)
+	}
+
+	// Card 2: VPN Protocols Card (6 structured rows)
+	rounded(dc, logicalRect(284, 166, 656, 308), PANEL, BORDER, 14)
+	text(dc, "VPN-протоколы на этом сервере", 300, 176, 290, 20, 14, WHITE, 600, false)
+	text(dc, "Развёртывание по SSH и экспорт в активный узел", 590, 178, 334, 18, 11, GRAY, 400, false)
+
+	activeProf, hasActiveProf := selectedNode()
+	for i, spec := range vpnProtocolsList {
+		rowY := 204 + i*44
+		st := s.Fleet[spec.Key]
+		hasNode := s.Nodes[spec.Key] != ""
+		isSelectedNode := false
+		if hasActiveProf && vpnLibrary.SelectedSource >= 0 && vpnLibrary.SelectedSource < len(vpnLibrary.Sources) {
+			if vpnLibrary.Sources[vpnLibrary.SelectedSource].ManagedID == "vps/"+s.ID+"/"+spec.Key && activeProf.Link != "" {
+				isSelectedNode = true
+			}
+		}
+
+		rowBg := PANEL_ELEV
+		rowStroke := BORDER
+		if isSelectedNode {
+			rowBg = GREEN_TINT
+			rowStroke = GREEN
+		}
+		rounded(dc, logicalRect(298, rowY, 632, 38), rowBg, rowStroke, 8)
+		text(dc, spec.Title, 308, rowY+4, 212, 18, 12, WHITE, 600, false)
+		text(dc, spec.Summary, 308, rowY+21, 212, 15, 10, GRAY, 400, false)
+
+		pillLabel, pillFG, pillBG := "Не уст.", GRAY, MUTED_TINT
+		switch {
+		case st == "running":
+			pillLabel, pillFG, pillBG = "Работает", GREEN, GREEN_TINT
+		case st == "stopped":
+			pillLabel, pillFG, pillBG = "Остановлен", AMBER, AMBER_TINT
+		case hasNode:
+			pillLabel, pillFG, pillBG = "Сохранён", GREEN, GREEN_TINT
+		}
+		drawPill(dc, 524, rowY+8, 98, 22, pillLabel, pillFG, pillBG, pillFG)
+	}
+
+	// Card 3: SOCKS5 Proxy Card
+	rounded(dc, logicalRect(284, 484, 656, 78), PANEL, BORDER, 14)
+	text(dc, "SOCKS5-прокси", 300, 494, 150, 20, 14, WHITE, 600, false)
+	socksSummary := "Приватный через SSH или публичный на TCP 10808"
+	sshURL, _ := currentForwardURLs()
+	if sshURL != "" {
+		socksSummary = "Активен SSH-туннель: " + sshURL
+	} else if s.PublicSOCKS != "" {
+		socksSummary = "Публичный SOCKS5: " + s.PublicSOCKS
+	}
+	text(dc, socksSummary, 444, 496, 480, 18, 11, GRAY, 400, false)
+}
+
+func drawVPNDialogItem(d *drawitem) {
+	dc := d.Hdc
+	if dc == 0 {
+		return
+	}
+	// Custom Owner-Draw Server ListBox
+	if d.ID == sshServerList {
+		drawServerListItem(d)
+		return
+	}
+	width := int(float64(d.Rect.Right-d.Rect.Left) / scale)
+	height := int(float64(d.Rect.Bottom-d.Rect.Top) / scale)
+	disabled := d.State&4 != 0
+	pressed := d.State&1 != 0
+
+	// Toggle-style buttons
+	if int(d.ID) == sshViaVPN || int(d.ID) == sshRememberPass {
+		checked := viaSSHChecked
+		if int(d.ID) == sshRememberPass {
+			checked = rememberPassChecked
+		}
+		fill(dc, d.Rect, PANEL)
+		bg, stroke, fg := PANEL_ELEV, BORDER_STRONG, GRAY
+		if checked {
+			bg, stroke, fg = GREEN_TINT, GREEN, WHITE
+		}
+		if disabled {
+			fg = DIM
+			stroke = BORDER
+		}
+		rounded(dc, logicalRect(0, 0, width, height), bg, stroke, 8)
+		dotX := 10
+		dotColor := DIM
+		if checked {
+			dotColor = GREEN
+		}
+		ellipse(dc, logicalRect(dotX, (height-10)/2, 10, 10), dotColor, dotColor)
+		lbl := editText(d.Hwnd)
+		text(dc, lbl, 26, (height-16)/2, width-34, 18, 12, fg, 500, false)
+		return
+	}
+
+	// Regular dark-themed rounded buttons across both Server & Subscriptions windows
+	parentBg := PANEL
+	if int(d.ID) == 2 {
+		parentBg = BG
+	} else if int(d.ID) >= sshProtoInstallBase && int(d.ID) < sshProtoPurgeBase+len(vpnProtocolsList) {
+		parentBg = PANEL_ELEV
+		rowIdx := (int(d.ID) - sshProtoInstallBase) % 10
+		if rowIdx >= 0 && rowIdx < len(vpnProtocolsList) {
+			if idx := activeServerIndex(); idx >= 0 {
+				if vpnLibrary.SelectedSource >= 0 && vpnLibrary.SelectedSource < len(vpnLibrary.Sources) &&
+					vpnLibrary.Sources[vpnLibrary.SelectedSource].ManagedID == "vps/"+sshPrefs.Servers[idx].ID+"/"+vpnProtocolsList[rowIdx].Key {
+					parentBg = GREEN_TINT
+				}
+			}
+		}
+	} else if vpnPage == vpnSourcesID {
+		parentBg = BG
+	}
+	fill(dc, d.Rect, parentBg)
+
+	bg := PANEL_ELEV
+	stroke := BORDER_STRONG
+	fg := WHITE
+	weight := 600
+
+	switch {
+	case int(d.ID) == sshNewServer || int(d.ID) == sshSaveServer || int(d.ID) == subUse || int(d.ID) == subImport:
+		bg = GREEN
+		stroke = GREEN
+		fg = BTN_TEXT_DARK
+	case int(d.ID) == sshPurgeAll || int(d.ID) == sshSocksPurge || int(d.ID) == subDelete ||
+		(int(d.ID) >= sshProtoPurgeBase && int(d.ID) < sshProtoPurgeBase+len(vpnProtocolsList)):
+		bg = RED_TINT
+		stroke = RED
+		fg = RED
+	case int(d.ID) >= sshProtoInstallBase && int(d.ID) < sshProtoInstallBase+len(vpnProtocolsList):
+		rowIdx := int(d.ID) - sshProtoInstallBase
+		if rowIdx == 0 { // Emphasize primary SRKN-Mirage v1 deploy
+			bg = GREEN
+			stroke = GREEN
+			fg = BTN_TEXT_DARK
+		}
+	case int(d.ID) >= sshProtoUseBase && int(d.ID) < sshProtoUseBase+len(vpnProtocolsList):
+		bg = GREEN_TINT
+		stroke = GREEN
+		fg = GREEN
+	}
+
+	if disabled {
+		bg = PANEL
+		stroke = BORDER
+		fg = DIM
+		weight = 400
+	} else if pressed {
+		stroke = WHITE
+	}
+
+	rounded(dc, logicalRect(0, 0, width, height), bg, stroke, 8)
+	lbl := editText(d.Hwnd)
+	fontSize := 12
+	if height <= 28 {
+		fontSize = 11
+	}
+	text(dc, lbl, 4, (height-fontSize-4)/2, width-8, fontSize+6, fontSize, fg, weight, true)
+}
+
+func drawServerListItem(d *drawitem) {
+	dc := d.Hdc
+	idx := int(int32(d.ItemID))
+	fill(dc, d.Rect, PANEL)
+	if idx < 0 || idx >= len(sshPrefs.Servers) {
+		return
+	}
+	s := sshPrefs.Servers[idx]
+	selected := (d.State&1 != 0) && !editingNewServer
+
+	left := int(float64(d.Rect.Left) / scale)
+	top := int(float64(d.Rect.Top) / scale)
+	width := int(float64(d.Rect.Right-d.Rect.Left) / scale)
+	height := int(float64(d.Rect.Bottom-d.Rect.Top) / scale)
+
+	bg, stroke := PANEL_ELEV, BORDER
+	if selected {
+		bg, stroke = GREEN_TINT, GREEN
+	}
+	rounded(dc, logicalRect(left+1, top+2, width-2, height-6), bg, stroke, 9)
+
+	nameColor := WHITE
+	text(dc, s.Name, left+12, top+7, width-38, 18, 13, nameColor, 600, false)
+	text(dc, fmt.Sprintf("%s@%s:%d", s.User, s.Host, s.Port), left+12, top+26, width-24, 16, 10, GRAY, 400, false)
+
+	if selected {
+		ellipse(dc, logicalRect(left+width-20, top+12, 8, 8), GREEN, GREEN)
+	}
 }
 
 func rebuildServerList() {
 	h := fields[sshServerList]
+	if h == 0 {
+		return
+	}
 	call(user, "SendMessageW", h, 0x0184, 0, 0) // LB_RESETCONTENT
 	activeIdx := activeServerIndex()
 	for i, s := range sshPrefs.Servers {
@@ -403,6 +722,33 @@ func rebuildServerList() {
 
 func syncServerForm() {
 	idx := activeServerIndex()
+	if idx < 0 {
+		editingNewServer = true
+		serverEditorOpen = true
+	}
+
+	overviewVisible := !serverEditorOpen && idx >= 0
+	editorVisible := serverEditorOpen
+
+	// Toggle Overview controls
+	for _, id := range []int{sshEditServer, sshFleetCheck, sshDelServer, sshPurgeAll, sshSocksSSH, sshSocksPub, sshSocksCopy, sshSocksTelegram, sshSocksPurge} {
+		showField(id, overviewVisible)
+	}
+	for i := range vpnProtocolsList {
+		showField(sshProtoInstallBase+i, overviewVisible)
+		showField(sshProtoUseBase+i, overviewVisible)
+		showField(sshProtoCopyBase+i, overviewVisible)
+		showField(sshProtoStopBase+i, overviewVisible)
+		showField(sshProtoPurgeBase+i, overviewVisible)
+	}
+
+	// Toggle Editor controls
+	for _, id := range []int{sshName, sshHost, sshPort, sshUser, sshPass, sshRememberPass, sshKey, sshForget, sshSaveServer} {
+		showField(id, editorVisible)
+	}
+	showField(sshCancelEdit, editorVisible && len(sshPrefs.Servers) > 0)
+
+	// Populate editor fields from selected server (or defaults for new)
 	if editingNewServer || idx < 0 {
 		setLabel(fields[sshName], "")
 		setLabel(fields[sshHost], "")
@@ -410,89 +756,59 @@ func syncServerForm() {
 		setLabel(fields[sshUser], "root")
 		setLabel(fields[sshPass], "")
 		setLabel(fields[sshKey], "")
-		setCheckState(sshRememberPass, false)
-		setCheckState(sshViaVPN, false)
-		setLabel(fields[sshHeaderStatus], "Новый сервер · Заполните данные и нажмите «Сохранить»")
-		setLabel(fields[sshProtoStatusLine], "Нет активного сервера")
-		setLabel(fields[sshSocksStatusLine], "SOCKS5 не настроен")
-		return
-	}
-
-	s := sshPrefs.Servers[idx]
-	setCheckState(sshViaVPN, s.ViaSSH)
-	setLabel(fields[sshName], s.Name)
-	setLabel(fields[sshHost], s.Host)
-	setLabel(fields[sshPort], strconv.Itoa(s.Port))
-	setLabel(fields[sshUser], s.User)
-	setLabel(fields[sshKey], s.KeyPath)
-	if s.EncPassword != "" {
-		if plain, err := platform.UnprotectText(s.EncPassword); err == nil {
-			setLabel(fields[sshPass], plain)
-			setCheckState(sshRememberPass, true)
+		rememberPassChecked = true
+		viaSSHChecked = false
+		enableField(sshForget, false)
+	} else {
+		s := sshPrefs.Servers[idx]
+		viaSSHChecked = s.ViaSSH
+		setLabel(fields[sshName], s.Name)
+		setLabel(fields[sshHost], s.Host)
+		setLabel(fields[sshPort], strconv.Itoa(s.Port))
+		setLabel(fields[sshUser], s.User)
+		setLabel(fields[sshKey], s.KeyPath)
+		if s.EncPassword != "" {
+			if plain, err := platform.UnprotectText(s.EncPassword); err == nil {
+				setLabel(fields[sshPass], plain)
+				rememberPassChecked = true
+			} else {
+				setLabel(fields[sshPass], "")
+				rememberPassChecked = false
+			}
 		} else {
 			setLabel(fields[sshPass], "")
-			setCheckState(sshRememberPass, false)
+			rememberPassChecked = false
 		}
-	} else {
-		setLabel(fields[sshPass], "")
-		setCheckState(sshRememberPass, false)
-	}
+		addr := net.JoinHostPort(strings.ToLower(s.Host), strconv.Itoa(s.Port))
+		enableField(sshForget, sshPrefs.Pins[addr] != "")
 
-	addr := net.JoinHostPort(strings.ToLower(s.Host), strconv.Itoa(s.Port))
-	pinText := "ключ SSH новый (проверится при подключении)"
-	if sshPrefs.Pins[addr] != "" {
-		pinText = "ключ SSH подтверждён"
-	}
-	setLabel(fields[sshHeaderStatus], fmt.Sprintf("%s (%s:%d) · %s", s.Name, s.Host, s.Port, pinText))
-
-	syncProtoSummary(s)
-	syncSocksSummary(s)
-}
-
-func syncProtoSummary(s savedServer) {
-	badges := map[string]string{"running": "вкл", "stopped": "выкл", "missing": "нет"}
-	var items []string
-	for _, spec := range vpnProtocolsList {
-		st := s.Fleet[spec.Key]
-		label := badges[st]
-		if label == "" {
-			if s.Nodes[spec.Key] != "" {
-				label = "сохранён"
+		// Enable/disable per-protocol row buttons cleanly
+		for i, spec := range vpnProtocolsList {
+			st := s.Fleet[spec.Key]
+			hasNode := s.Nodes[spec.Key] != ""
+			if st == "running" {
+				setLabel(fields[sshProtoInstallBase+i], "Обновить")
 			} else {
-				label = "не уст."
+				setLabel(fields[sshProtoInstallBase+i], "Развернуть")
 			}
+			enableField(sshProtoUseBase+i, hasNode)
+			enableField(sshProtoCopyBase+i, hasNode)
+			enableField(sshProtoStopBase+i, st == "running")
+			enableField(sshProtoPurgeBase+i, st != "" && st != "missing" || hasNode)
 		}
-		short := map[string]string{
-			"mirage":  "Мираж",
-			"reality": "REALITY",
-			"https":   "HTTPS",
-			"hy2":     "Hy2",
-			"grpc":    "gRPC",
-			"ss2022":  "SS2022",
-		}[spec.Key]
-		items = append(items, short+": "+label)
+		sshURL, _ := currentForwardURLs()
+		hasSocks := sshURL != "" || s.PublicSOCKS != ""
+		enableField(sshSocksCopy, hasSocks)
+		enableField(sshSocksTelegram, hasSocks)
+		enableField(sshSocksPurge, hasSocks || s.Fleet["socks_pub"] == "running" || s.Fleet["socks_ssh"] == "running")
 	}
-	setLabel(fields[sshProtoStatusLine], strings.Join(items, " · "))
-}
 
-func syncSocksSummary(s savedServer) {
-	sshURL, _ := currentForwardURLs()
-	var parts []string
-	if sshURL != "" {
-		parts = append(parts, "SSH-туннель: "+sshURL)
-	} else {
-		st := s.Fleet["socks_ssh"]
-		if st == "" {
-			st = "не активен"
+	if vpnWindow != 0 {
+		call(user, "InvalidateRect", vpnWindow, 0, 0)
+		for _, h := range fields {
+			call(user, "InvalidateRect", h, 0, 0)
 		}
-		parts = append(parts, "SSH: "+st)
 	}
-	if s.PublicSOCKS != "" {
-		parts = append(parts, "Публ.: "+s.PublicSOCKS)
-	} else if st := s.Fleet["socks_pub"]; st != "" {
-		parts = append(parts, "Публ.: "+st)
-	}
-	setLabel(fields[sshSocksStatusLine], strings.Join(parts, "  |  "))
 }
 
 func readFormServer(existing *savedServer) (savedServer, string, error) {
@@ -503,7 +819,7 @@ func readFormServer(existing *savedServer) (savedServer, string, error) {
 		user = "root"
 	}
 	if host == "" || e != nil || port < 1 || port > 65535 {
-		return savedServer{}, "", errors.New("Укажите адрес VPS и корректный порт SSH (1–65535).")
+		return savedServer{}, "", errors.New("Укажите адрес VPS и корректный порт SSH (1–65535)")
 	}
 	name := strings.TrimSpace(editText(fields[sshName]))
 	if name == "" {
@@ -528,15 +844,15 @@ func readFormServer(existing *savedServer) (savedServer, string, error) {
 	out.Port = port
 	out.User = user
 	out.KeyPath = keyPath
-	out.ViaSSH = checkState(sshViaVPN)
+	out.ViaSSH = viaSSHChecked
 
-	if checkState(sshRememberPass) && pass != "" {
+	if rememberPassChecked && pass != "" {
 		enc, err := platform.ProtectText(pass)
 		if err != nil {
 			return savedServer{}, "", err
 		}
 		out.EncPassword = enc
-	} else if !checkState(sshRememberPass) {
+	} else if !rememberPassChecked {
 		out.EncPassword = ""
 	}
 	return out, pass, nil
@@ -568,6 +884,7 @@ func saveServerEntry(s savedServer) (int, error) {
 		return -1, err
 	}
 	editingNewServer = false
+	serverEditorOpen = false
 	return idx, nil
 }
 
@@ -608,6 +925,36 @@ func removeSourcesForServer(lib *tunnel.Library, srv savedServer, onlyProto stri
 	lib.SelectedSource, lib.SelectedNode = 0, 0
 }
 
+func activateSavedNode(srv savedServer, spec protocolSpec) {
+	link, err := srv.nodeLink(spec.Key)
+	if err != nil {
+		errorMessage(err.Error())
+		return
+	}
+	if link == "" {
+		errorMessage("Профиль «" + spec.Title + "» ещё не развёрнут на этом сервере. Нажмите «Развернуть»")
+		return
+	}
+	profiles, err := tunnel.Import(context.Background(), link)
+	if err != nil || len(profiles) == 0 {
+		errorMessage("Не удалось открыть профиль «" + spec.Title + "»")
+		return
+	}
+	imported := profiles[0]
+	imported.Name = spec.Title + " · " + srv.Name
+	source := tunnel.Source{
+		Name:      imported.Name,
+		ManagedID: "vps/" + srv.ID + "/" + spec.Key,
+		Profiles:  []tunnel.Profile{imported},
+	}
+	next := copyLibrary()
+	replaceSource(&next, source, -1)
+	if commitLibrary(next) {
+		syncServerForm()
+		setServerLog("Выбран активный узел: " + imported.Name + " · закройте окно и включите VPN")
+	}
+}
+
 func serverCommand(n, notify int) {
 	if prefsError != nil {
 		errorMessage(prefsError.Error())
@@ -621,6 +968,7 @@ func serverCommand(n, notify int) {
 		sel := int(call(user, "SendMessageW", fields[sshServerList], 0x0188, 0, 0))
 		if sel >= 0 && sel < len(sshPrefs.Servers) {
 			editingNewServer = false
+			serverEditorOpen = false
 			sshPrefs.ActiveID = sshPrefs.Servers[sel].ID
 			_ = core.SaveJSON(serverPrefsPath(), sshPrefs)
 			syncServerForm()
@@ -632,14 +980,58 @@ func serverCommand(n, notify int) {
 	}
 
 	switch n {
-	case sshViaVPN:
-		setLabel(fields[sshOutput], "Сохраните настройку. Для «Миража» SSH доставляет соединение до сервера, для HTTPS подключается к его внутреннему TCP/UDP-реле. На другие устройства по ссылке настройка не переносится.")
+	case sshRememberPass:
+		rememberPassChecked = !rememberPassChecked
+		call(user, "InvalidateRect", fields[sshRememberPass], 0, 0)
 		return
+
+	case sshViaVPN:
+		viaSSHChecked = !viaSSHChecked
+		if !editingNewServer {
+			if idx := activeServerIndex(); idx >= 0 {
+				if viaSSHChecked && sshPrefs.Servers[idx].EncPassword == "" && sshPrefs.Servers[idx].KeyPath == "" {
+					viaSSHChecked = false
+					errorMessage("Для VPN через SSH сначала сохраните пароль или укажите SSH-ключ в настройках сервера")
+					return
+				}
+				sshPrefs.Servers[idx].ViaSSH = viaSSHChecked
+				_ = core.SaveJSON(serverPrefsPath(), sshPrefs)
+			}
+		}
+		call(user, "InvalidateRect", fields[sshViaVPN], 0, 0)
+		if viaSSHChecked {
+			setServerLog("VPN через SSH включён: Мираж и HTTPS-реле будут подключаться через SSH-туннель")
+		} else {
+			setServerLog("VPN через SSH выключен: прямое подключение к портам протоколов")
+		}
+		return
+
 	case sshNewServer:
 		editingNewServer = true
+		serverEditorOpen = true
 		call(user, "SendMessageW", fields[sshServerList], 0x0186, ^uintptr(0), 0)
 		syncServerForm()
-		setLabel(fields[sshOutput], "Заполните параметры нового сервера и нажмите «Сохранить» или сразу установите протокол.")
+		setServerLog("Заполните параметры нового VPS и нажмите «Сохранить»")
+		return
+
+	case sshEditServer:
+		if activeServerIndex() < 0 {
+			return
+		}
+		editingNewServer = false
+		serverEditorOpen = true
+		syncServerForm()
+		setServerLog("Редактирование параметров подключения SSH")
+		return
+
+	case sshCancelEdit:
+		if len(sshPrefs.Servers) == 0 {
+			return
+		}
+		editingNewServer = false
+		serverEditorOpen = false
+		rebuildServerList()
+		syncServerForm()
 		return
 
 	case sshSaveServer:
@@ -655,7 +1047,7 @@ func serverCommand(n, notify int) {
 			return
 		}
 		if srv.ViaSSH && srv.EncPassword == "" && srv.KeyPath == "" {
-			errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере.")
+			errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере")
 			return
 		}
 		if _, err := saveServerEntry(srv); err != nil {
@@ -664,7 +1056,7 @@ func serverCommand(n, notify int) {
 		}
 		rebuildServerList()
 		syncServerForm()
-		setLabel(fields[sshOutput], "Сервер «"+srv.Name+"» сохранён.")
+		setServerLog("Сервер «" + srv.Name + "» сохранён")
 		return
 
 	case sshDelServer:
@@ -673,7 +1065,7 @@ func serverCommand(n, notify int) {
 			return
 		}
 		srv := sshPrefs.Servers[idx]
-		if !confirm("Удалить сервер", "Удалить «"+srv.Name+"» и его узлы из приложения?\n\nЧтобы удалить службы с самого VPS, сначала нажмите «Удалить всё SorryRKN с VPS».") {
+		if !confirm("Удалить сервер", "Удалить «"+srv.Name+"» и его узлы из приложения?\n\nЧтобы удалить службы с самого VPS, сначала нажмите «Очистить VPS».") {
 			return
 		}
 		addr := net.JoinHostPort(strings.ToLower(srv.Host), strconv.Itoa(srv.Port))
@@ -681,9 +1073,12 @@ func serverCommand(n, notify int) {
 		sshPrefs.Servers = append(sshPrefs.Servers[:idx], sshPrefs.Servers[idx+1:]...)
 		if len(sshPrefs.Servers) > 0 {
 			sshPrefs.ActiveID = sshPrefs.Servers[0].ID
+			editingNewServer = false
+			serverEditorOpen = false
 		} else {
 			sshPrefs.ActiveID = ""
 			editingNewServer = true
+			serverEditorOpen = true
 		}
 		if err := core.SaveJSON(serverPrefsPath(), sshPrefs); err != nil {
 			errorMessage(err.Error())
@@ -694,27 +1089,7 @@ func serverCommand(n, notify int) {
 		commitLibrary(next)
 		rebuildServerList()
 		syncServerForm()
-		setLabel(fields[sshOutput], "Сервер «"+srv.Name+"» удалён из списка.")
-		return
-
-	case sshProtoCopy:
-		idx := activeServerIndex()
-		pIdx := comboIndex(fields[sshActions])
-		if editingNewServer || idx < 0 || pIdx < 0 || pIdx >= len(vpnProtocolsList) {
-			return
-		}
-		spec := vpnProtocolsList[pIdx]
-		link, err := sshPrefs.Servers[idx].nodeLink(spec.Key)
-		if err != nil {
-			errorMessage(err.Error())
-			return
-		}
-		if link == "" {
-			errorMessage("Профиль «" + spec.Title + "» ещё не получен для этого сервера. Нажмите «Установить и выбрать узел».")
-			return
-		}
-		copyToClipboard(link)
-		setLabel(fields[sshOutput], "Ссылка "+spec.Title+" скопирована в буфер обмена.")
+		setServerLog("Сервер «" + srv.Name + "» удалён из списка")
 		return
 
 	case sshSocksCopy:
@@ -730,11 +1105,11 @@ func serverCommand(n, notify int) {
 			target = pubURL
 		}
 		if target == "" {
-			errorMessage("Сначала запустите «SOCKS5 через SSH» или «Публичный SOCKS5 (10808)».")
+			errorMessage("Сначала запустите SOCKS5 через SSH или публичный SOCKS5 (:10808)")
 			return
 		}
 		copyToClipboard(target)
-		setLabel(fields[sshOutput], "Адрес SOCKS5 скопирован:\r\n"+target)
+		setServerLog("Адрес SOCKS5 скопирован: " + target)
 		return
 
 	case sshSocksTelegram:
@@ -750,22 +1125,82 @@ func serverCommand(n, notify int) {
 			target = pubTG
 		}
 		if target == "" {
-			errorMessage("Сначала поднимите SOCKS5 на этом сервере.")
+			errorMessage("Сначала поднимите SOCKS5 на этом сервере")
 			return
 		}
 		openURL(target)
-		setLabel(fields[sshOutput], "Открываем настройки прокси в Telegram…")
+		setServerLog("Открываем настройки прокси в Telegram…")
 		return
-
-	default:
-		switch n {
-		case sshForget, sshFleetCheck, sshPurgeAll, sshRun, sshProtoStop, sshProtoPurge, sshSocksSSH, sshSocksPub, sshSocksPurge:
-		default:
-			return
-		}
 	}
 
-	// Operations below require a valid action button + valid server form data + pinned SSH execution.
+	// Per-protocol local actions (Use / Copy)
+	if n >= sshProtoUseBase && n < sshProtoUseBase+len(vpnProtocolsList) {
+		idx := activeServerIndex()
+		if idx < 0 {
+			return
+		}
+		activateSavedNode(sshPrefs.Servers[idx], vpnProtocolsList[n-sshProtoUseBase])
+		return
+	}
+	if n >= sshProtoCopyBase && n < sshProtoCopyBase+len(vpnProtocolsList) {
+		idx := activeServerIndex()
+		if idx < 0 {
+			return
+		}
+		spec := vpnProtocolsList[n-sshProtoCopyBase]
+		link, err := sshPrefs.Servers[idx].nodeLink(spec.Key)
+		if err != nil {
+			errorMessage(err.Error())
+			return
+		}
+		if link == "" {
+			errorMessage("Профиль «" + spec.Title + "» ещё не получен для этого сервера")
+			return
+		}
+		copyToClipboard(link)
+		setServerLog("Ссылка " + spec.Title + " скопирована в буфер обмена")
+		return
+	}
+
+	// Determine SSH action
+	var spec protocolSpec
+	var action selfhost.Action
+	var confirmMsg string
+
+	switch {
+	case n == sshForget:
+		// Handled below using current server
+	case n == sshFleetCheck:
+		action = selfhost.FleetStatus
+	case n == sshPurgeAll:
+		action = selfhost.PurgeAll
+		confirmMsg = "ПОЛНАЯ ОЧИСТКА VPS\n\nБудут остановлены и удалены ВСЕ службы SorryRKN, правила iptables и файлы в /etc/sorryrkn-*.\nПродолжить?"
+	case n == sshSocksSSH:
+		action = selfhost.InstallSOCKS
+	case n == sshSocksPub:
+		action = selfhost.InstallPublicSOCKS
+	case n == sshSocksPurge:
+		action = selfhost.PurgePublicSOCKS
+		confirmMsg = "Остановить и удалить SSH SOCKS5 и публичный SOCKS5 (10808) на сервере?"
+	case n >= sshProtoInstallBase && n < sshProtoInstallBase+len(vpnProtocolsList):
+		if libraryError != nil {
+			errorMessage(libraryError.Error())
+			return
+		}
+		spec = vpnProtocolsList[n-sshProtoInstallBase]
+		action = spec.InstallAct
+	case n >= sshProtoStopBase && n < sshProtoStopBase+len(vpnProtocolsList):
+		spec = vpnProtocolsList[n-sshProtoStopBase]
+		action = spec.StopAct
+		confirmMsg = "Остановить «" + spec.Title + "» на сервере?"
+	case n >= sshProtoPurgeBase && n < sshProtoPurgeBase+len(vpnProtocolsList):
+		spec = vpnProtocolsList[n-sshProtoPurgeBase]
+		action = spec.PurgeAct
+		confirmMsg = "Удалить «" + spec.Title + "» (юнит, конфиги и правило брандмауэра) с сервера?"
+	default:
+		return
+	}
+
 	var cur *savedServer
 	if !editingNewServer {
 		if idx := activeServerIndex(); idx >= 0 {
@@ -788,53 +1223,9 @@ func serverCommand(n, notify int) {
 				errorMessage(e.Error())
 			} else {
 				syncServerForm()
-				setLabel(fields[sshOutput], "Отпечаток удалён. При следующем соединении потребуется проверка.")
+				setServerLog("Отпечаток SSH удалён · при следующем соединении потребуется проверка")
 			}
 		}
-		return
-	}
-
-	pIdx := comboIndex(fields[sshActions])
-	if pIdx < 0 || pIdx >= len(vpnProtocolsList) {
-		pIdx = 0
-	}
-	spec := vpnProtocolsList[pIdx]
-
-	var action selfhost.Action
-	var confirmMsg string
-	if n == sshActions && notify == 1 {
-		return
-	}
-	if notify != 0 {
-		return
-	}
-
-	switch n {
-	case sshFleetCheck:
-		action = selfhost.FleetStatus
-	case sshPurgeAll:
-		action = selfhost.PurgeAll
-		confirmMsg = "ПОЛНАЯ ОЧИСТКА VPS " + srv.Host + "\n\nБудут остановлены и удалены ВСЕ службы SorryRKN, правила iptables и файлы в /etc/sorryrkn-*.\nПродолжить?"
-	case sshRun:
-		if libraryError != nil {
-			errorMessage(libraryError.Error())
-			return
-		}
-		action = spec.InstallAct
-	case sshProtoStop:
-		action = spec.StopAct
-		confirmMsg = "Остановить «" + spec.Title + "» на сервере " + srv.Host + "?"
-	case sshProtoPurge:
-		action = spec.PurgeAct
-		confirmMsg = "Удалить «" + spec.Title + "» (юнит, конфиги и правило брандмауэра) с сервера " + srv.Host + "?"
-	case sshSocksSSH:
-		action = selfhost.InstallSOCKS
-	case sshSocksPub:
-		action = selfhost.InstallPublicSOCKS
-	case sshSocksPurge:
-		action = selfhost.PurgePublicSOCKS
-		confirmMsg = "Остановить и удалить SSH SOCKS5 и публичный SOCKS5 (10808) на сервере " + srv.Host + "?"
-	default:
 		return
 	}
 
@@ -843,7 +1234,7 @@ func serverCommand(n, notify int) {
 	}
 
 	if srv.ViaSSH && srv.EncPassword == "" && srv.KeyPath == "" && (action == selfhost.InstallMirage || action == selfhost.InstallHTTPS) {
-		errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере.")
+		errorMessage("Для VPN через SSH укажите SSH-ключ или сохраните пароль на этом компьютере")
 		return
 	}
 	if _, err := saveServerEntry(srv); err != nil {
@@ -869,13 +1260,12 @@ func serverCommand(n, notify int) {
 			errorMessage(err.Error())
 			return
 		}
-		setLabel(fields[sshOutput], "")
+		setServerLog("Выполняется SSH-операция: " + string(action) + "…")
 		startWork("Выполняется SSH-операция…", 10*time.Minute, func(ctx context.Context) (func(), error) {
 			result, err := selfhost.Run(ctx, sshTarget, action)
 			if err != nil {
 				return nil, err
 			}
-			// If user requested SocksPurge, also clean legacy loopback forward service.
 			if action == selfhost.PurgePublicSOCKS {
 				_, _ = selfhost.Run(ctx, sshTarget, selfhost.PurgeSOCKS)
 			}
@@ -937,13 +1327,13 @@ func serverCommand(n, notify int) {
 						commitLibrary(next)
 					case action == selfhost.FleetStatus:
 						updated.Fleet = result.Fleet
-					case action == spec.PurgeAct:
+					case spec.Key != "" && action == spec.PurgeAct:
 						updated.Fleet[spec.Key] = "missing"
 						delete(updated.Nodes, spec.Key)
 						next := copyLibrary()
 						removeSourcesForServer(&next, *updated, spec.Key)
 						commitLibrary(next)
-					case action == spec.StopAct:
+					case spec.Key != "" && action == spec.StopAct:
 						updated.Fleet[spec.Key] = "stopped"
 					case action == selfhost.PurgePublicSOCKS:
 						updated.PublicSOCKS = ""
@@ -954,10 +1344,10 @@ func serverCommand(n, notify int) {
 						updated.PublicSOCKS = result.PublicSOCKSURL
 						updated.PublicTelegram = result.TelegramURL
 						updated.Fleet["socks_pub"] = "running"
-						msg += "\r\nSOCKS5: " + result.PublicSOCKSURL + "\r\nTelegram: " + result.TelegramURL
+						msg += " · " + result.PublicSOCKSURL
 					case action == selfhost.InstallSOCKS:
 						updated.Fleet["socks_ssh"] = "running"
-					case hasProfile:
+					case hasProfile && spec.Key != "":
 						updated.Fleet[spec.Key] = "running"
 						updated.Nodes[spec.Key] = "dpapi:" + protectedLink
 						imported.Name = spec.Title + " · " + updated.Name
@@ -969,16 +1359,16 @@ func serverCommand(n, notify int) {
 						next := copyLibrary()
 						replaceSource(&next, source, -1)
 						if commitLibrary(next) {
-							msg += "\r\nУзел выбран как активный. Закройте окно и включите VPN."
+							msg += " · выбран как активный узел"
 						}
 					}
 					_ = core.SaveJSON(serverPrefsPath(), sshPrefs)
 				}
 				if localSSHURL != "" {
-					msg += "\r\nЛокальный SOCKS5: " + localSSHURL
+					msg += " · Локальный SOCKS5: " + localSSHURL
 				}
 				syncServerForm()
-				setLabel(fields[sshOutput], strings.TrimSpace(msg))
+				setServerLog(msg)
 			}, nil
 		})
 	}

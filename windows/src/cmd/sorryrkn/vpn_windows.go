@@ -35,7 +35,7 @@ var vpnSession tunnel.Session
 var vpnLibrary tunnel.Library
 var libraryError error
 var vpnStatus string
-var vpnWindow, vpnBrush uintptr
+var vpnWindow, vpnBrush, vpnElevBrush uintptr
 var vpnClass bool
 var vpnPage int
 var fields map[int]uintptr
@@ -433,8 +433,8 @@ func openVPNPage(id int) {
 	}
 	vpnPage = id
 	title := "Свой сервер"
-	width := 920
-	height := 650
+	width := 968
+	height := 676
 	if id == vpnSourcesID {
 		title = "Подписки и узлы"
 		width = 626
@@ -442,9 +442,11 @@ func openVPNPage(id int) {
 	}
 	fields = map[int]uintptr{}
 	vpnBrush = call(gdi, "CreateSolidBrush", PANEL)
+	vpnElevBrush = call(gdi, "CreateSolidBrush", PANEL_ELEV)
 	vpnWindow = call(user, "CreateWindowExW", 0, uintptr(unsafe.Pointer(u("SorryRKNVPN"))), uintptr(unsafe.Pointer(u(title))), 0x80c80000, 0x80000000, 0x80000000, uintptr(dp(width)), uintptr(dp(height)), hwnd, 0, instance, 0)
 	if vpnWindow == 0 {
 		call(gdi, "DeleteObject", vpnBrush)
+		call(gdi, "DeleteObject", vpnElevBrush)
 		errorMessage("Не удалось открыть окно VPN")
 		return
 	}
@@ -461,43 +463,87 @@ func openVPNPage(id int) {
 }
 func field(class, label string, id, x, y, w, h int, style uintptr) uintptr {
 	handle := call(user, "CreateWindowExW", 0, uintptr(unsafe.Pointer(u(class))), uintptr(unsafe.Pointer(u(label))), 0x50000000|style, uintptr(dp(x)), uintptr(dp(y)), uintptr(dp(w)), uintptr(dp(h)), vpnWindow, uintptr(id), instance, 0)
-	call(user, "SendMessageW", handle, 0x30, font(14, 400), 1)
+	call(user, "SendMessageW", handle, 0x30, font(13, 400), 1)
 	if id != 0 {
 		fields[id] = handle
 	}
 	return handle
 }
-func caption(label string, x, y, w int) { field("STATIC", label, 0, x, y, w, 24, 0) }
+func caption(label string, x, y, w int) { field("STATIC", label, 0, x, y, w, 20, 0) }
 func input(id int, value string, x, y, w int, style uintptr) {
-	field("EDIT", value, id, x, y, w, 28, 0x00810080|style)
+	field("EDIT", value, id, x, y, w, 30, 0x00810080|style)
 }
-func button(id int, label string, x, y, w int) { field("BUTTON", label, id, x, y, w, 34, 0x10000) }
+func button(id int, label string, x, y, w int) {
+	field("BUTTON", label, id, x, y, w, 34, 0x00010000|BS_OWNERDRAW)
+}
 func paintVPNPage(window, dc uintptr) {
 	var bounds rect
 	call(user, "GetClientRect", window, uintptr(unsafe.Pointer(&bounds)))
 	fill(dc, bounds, BG)
 	if vpnPage == vpnSourcesID {
-		text(dc, "Подписки и узлы", 20, 12, 560, 40, 24, WHITE, 600, false)
+		text(dc, "Подписки и узлы", 20, 12, 560, 40, 22, WHITE, 600, false)
 		return
 	}
-	text(dc, "Мои серверы · Флот и протоколы", 20, 12, 860, 38, 22, WHITE, 600, false)
-	rounded(dc, logicalRect(16, 60, 292, 536), PANEL, BORDER, 14)
-	rounded(dc, logicalRect(322, 60, 566, 90), PANEL, BORDER, 14)
-	rounded(dc, logicalRect(322, 162, 566, 180), PANEL, BORDER, 14)
-	rounded(dc, logicalRect(322, 354, 566, 124), PANEL, BORDER, 14)
+	paintServerPage(dc)
 }
 func vpnProc(window uintptr, id uint32, w, l uintptr) uintptr {
 	switch id {
+	case 0x0014: // WM_ERASEBKGND
+		var bounds rect
+		call(user, "GetClientRect", window, uintptr(unsafe.Pointer(&bounds)))
+		fill(w, bounds, BG)
+		return 1
 	case WM_PAINT:
 		var ps paintstruct
-		dc := call(user, "BeginPaint", window, uintptr(unsafe.Pointer(&ps)))
+		screenDC := call(user, "BeginPaint", window, uintptr(unsafe.Pointer(&ps)))
+		var bounds rect
+		call(user, "GetClientRect", window, uintptr(unsafe.Pointer(&bounds)))
+		bw := bounds.Right - bounds.Left
+		bh := bounds.Bottom - bounds.Top
+		dc := screenDC
+		var memDC, memBM, oldBM uintptr
+		if bw > 0 && bh > 0 {
+			memDC = call(gdi, "CreateCompatibleDC", screenDC)
+			if memDC != 0 {
+				memBM = call(gdi, "CreateCompatibleBitmap", screenDC, uintptr(bw), uintptr(bh))
+				if memBM != 0 {
+					oldBM = call(gdi, "SelectObject", memDC, memBM)
+					dc = memDC
+				} else {
+					call(gdi, "DeleteDC", memDC)
+					memDC = 0
+				}
+			}
+		}
 		paintVPNPage(window, dc)
+		if memDC != 0 {
+			call(gdi, "BitBlt", screenDC, 0, 0, uintptr(bw), uintptr(bh), memDC, 0, 0, 0x00CC0020)
+			call(gdi, "SelectObject", memDC, oldBM)
+			call(gdi, "DeleteObject", memBM)
+			call(gdi, "DeleteDC", memDC)
+		}
 		call(user, "EndPaint", window, uintptr(unsafe.Pointer(&ps)))
 		return 0
 	case 0x0318: // WM_PRINTCLIENT
 		paintVPNPage(window, w)
 		return 0
-	case 0x0133, 0x0134, 0x0138:
+	case 0x002c: // WM_MEASUREITEM
+		if l != 0 && vpnPage == vpnServerID {
+			handleServerMeasureItem(l)
+			return 1
+		}
+	case WM_DRAWITEM:
+		if l != 0 {
+			var item drawitem
+			call(kernel, "RtlMoveMemory", uintptr(unsafe.Pointer(&item)), l, unsafe.Sizeof(item))
+			drawVPNDialogItem(&item)
+			return 1
+		}
+	case 0x0133: // WM_CTLCOLOREDIT
+		call(gdi, "SetTextColor", w, WHITE)
+		call(gdi, "SetBkColor", w, PANEL_ELEV)
+		return vpnElevBrush
+	case 0x0134, 0x0138: // WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC
 		call(gdi, "SetTextColor", w, WHITE)
 		call(gdi, "SetBkColor", w, PANEL)
 		return vpnBrush
@@ -525,6 +571,9 @@ func vpnProc(window uintptr, id uint32, w, l uintptr) uintptr {
 		vpnWindow = 0
 		fields = nil
 		call(gdi, "DeleteObject", vpnBrush)
+		call(gdi, "DeleteObject", vpnElevBrush)
+		vpnBrush = 0
+		vpnElevBrush = 0
 		call(user, "EnableWindow", hwnd, 1)
 		call(user, "SetForegroundWindow", hwnd)
 		return 0

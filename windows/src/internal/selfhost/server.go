@@ -193,7 +193,17 @@ func methods(s Server) ([]ssh.AuthMethod, error) {
 		// A passphrase entered for a key must never be sent as an SSH password.
 		auth = append(auth, ssh.PublicKeys(signer))
 	} else if s.Password != "" {
-		auth = append(auth, ssh.Password(s.Password))
+		pw := s.Password
+		auth = append(auth,
+			ssh.Password(pw),
+			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range questions {
+					answers[i] = pw
+				}
+				return answers, nil
+			}),
+		)
 	}
 	if len(auth) == 0 {
 		return nil, errors.New("введите пароль SSH или путь к закрытому ключу")
@@ -225,12 +235,23 @@ func verifiedSSH(ctx context.Context, s Server) (*ssh.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return dial(ctx, s, &ssh.ClientConfig{User: s.User, Auth: auth, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	cli, err := dial(ctx, s, &ssh.ClientConfig{User: s.User, Auth: auth, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if ssh.FingerprintSHA256(key) != s.Fingerprint {
 			return errors.New("отпечаток SSH сервера изменился. Проверьте ключ через консоль VPS")
 		}
 		return nil
 	}})
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "unable to authenticate") {
+			if s.KeyPath != "" {
+				return nil, errors.New("сервер отклонил SSH-ключ. Проверьте пользователя, authorized_keys на VPS и путь к ключу")
+			}
+			return nil, errors.New("сервер отклонил логин или пароль SSH. Проверьте пароль в панели VPS, настройку PermitRootLogin или войдите по SSH-ключу")
+		}
+		return nil, err
+	}
+	return cli, nil
 }
 
 func Run(ctx context.Context, s Server, action Action) (Result, error) {

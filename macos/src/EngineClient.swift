@@ -450,6 +450,12 @@ final class AppStore: ObservableObject {
         }, successNotice: "Сервер удалён")
     }
 
+    func forgetServerPin(id: String) async {
+        await runMutation({
+            try await self.performJSON(method: "POST", path: "/api/servers/forget-pin", payload: ["id": id])
+        }, successNotice: "Отпечаток SSH сброшен")
+    }
+
     func probeFingerprint(id: String) async throws -> (fingerprint: String, pinned: String) {
         let data = try await performJSON(method: "POST", path: "/api/servers/probe-fingerprint", payload: ["id": id])
         struct Resp: Codable { var fingerprint: String; var pinned: String? }

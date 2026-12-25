@@ -18,9 +18,15 @@ type udpHandler interface {
 
 // carrierHooks connects muxCarrier to either client or server behavior.
 type carrierHooks struct {
-	DialTCP func(ctx context.Context, atyp byte, host string, port uint16) (net.Conn, error)
-	OpenUDP func(ctx context.Context, streamID uint32, reply func(atyp byte, host string, port uint16, data []byte) error) (udpHandler, error)
+	DialTCP        func(ctx context.Context, atyp byte, host string, port uint16) (net.Conn, error)
+	ValidateTCP    func(ctx context.Context, atyp byte, host string, port uint16) error
+	PeekSNIForWARP func(host string, port uint16) bool
+	DialTCPWithSNI func(ctx context.Context, atyp byte, host string, port uint16, sni string) (net.Conn, error)
+	OpenUDP        func(ctx context.Context, streamID uint32, reply func(atyp byte, host string, port uint16, data []byte) error) (udpHandler, error)
 }
+
+var errCarrierOpenTimeout = errors.New("таймаут открытия канала mirage")
+var errCarrierClosed = errors.New("канал mirage закрыт")
 
 type muxCarrier struct {
 	codec    *wireCodec
@@ -69,9 +75,9 @@ func newMuxCarrier(parent context.Context, codec *wireCodec, isClient bool, hook
 	c.wg.Add(1)
 	go c.readLoop()
 
-	if isClient && chaff {
+	if isClient {
 		c.wg.Add(1)
-		go c.chaffLoop()
+		go c.chaffLoop(chaff)
 	}
 	return c
 }
@@ -157,10 +163,10 @@ func (c *muxCarrier) DialStream(ctx context.Context, atyp byte, host string, por
 	case <-ctx.Done():
 		_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: id, ErrMsg: "timeout"})
 		c.removeStream(id, ctx.Err())
-		return nil, ctx.Err()
+		return nil, errCarrierOpenTimeout
 	case <-c.ctx.Done():
-		c.removeStream(id, errors.New("канал mirage закрыт"))
-		return nil, errors.New("канал mirage закрыт")
+		c.removeStream(id, errCarrierClosed)
+		return nil, errCarrierClosed
 	}
 }
 
@@ -344,19 +350,63 @@ func (c *muxCarrier) readLoop() {
 func (c *muxCarrier) serveServerTCP(s *muxStream, openFrame wireFrame) {
 	defer c.wg.Done()
 
-	dialCtx, dialCancel := context.WithTimeout(c.ctx, 15*time.Second)
-	remote, err := c.hooks.DialTCP(dialCtx, openFrame.AddrType, openFrame.Host, openFrame.Port)
-	dialCancel()
-	if err != nil {
-		_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: err.Error()})
-		c.removeStream(s.id, err)
-		return
+	var remote net.Conn
+	var firstChunk []byte
+	var err error
+
+	if c.hooks.PeekSNIForWARP != nil && c.hooks.DialTCPWithSNI != nil && c.hooks.PeekSNIForWARP(openFrame.Host, openFrame.Port) {
+		if c.hooks.ValidateTCP != nil {
+			valCtx, valCancel := context.WithTimeout(c.ctx, 6*time.Second)
+			err = c.hooks.ValidateTCP(valCtx, openFrame.AddrType, openFrame.Host, openFrame.Port)
+			valCancel()
+			if err != nil {
+				_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: err.Error()})
+				c.removeStream(s.id, err)
+				return
+			}
+		}
+		if err := c.codec.WriteFrame(wireFrame{Type: FrameOpenOK, StreamID: s.id}); err != nil {
+			c.removeStream(s.id, err)
+			return
+		}
+		firstChunk, err = s.readFirstChunk(250 * time.Millisecond)
+		if err != nil && !errors.Is(err, errPeekTimeout) {
+			_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: "eof"})
+			c.removeStream(s.id, err)
+			return
+		}
+		sni := extractTLSSNI(firstChunk)
+		dialCtx, dialCancel := context.WithTimeout(c.ctx, 15*time.Second)
+		remote, err = c.hooks.DialTCPWithSNI(dialCtx, openFrame.AddrType, openFrame.Host, openFrame.Port, sni)
+		dialCancel()
+		if err != nil {
+			_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: err.Error()})
+			c.removeStream(s.id, err)
+			return
+		}
+	} else {
+		dialCtx, dialCancel := context.WithTimeout(c.ctx, 15*time.Second)
+		remote, err = c.hooks.DialTCP(dialCtx, openFrame.AddrType, openFrame.Host, openFrame.Port)
+		dialCancel()
+		if err != nil {
+			_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: err.Error()})
+			c.removeStream(s.id, err)
+			return
+		}
+		if err := c.codec.WriteFrame(wireFrame{Type: FrameOpenOK, StreamID: s.id}); err != nil {
+			_ = remote.Close()
+			c.removeStream(s.id, err)
+			return
+		}
 	}
 	defer func() { _ = remote.Close() }()
 
-	if err := c.codec.WriteFrame(wireFrame{Type: FrameOpenOK, StreamID: s.id}); err != nil {
-		c.removeStream(s.id, err)
-		return
+	if len(firstChunk) > 0 {
+		if _, werr := remote.Write(firstChunk); werr != nil {
+			_ = c.codec.WriteFrame(wireFrame{Type: FrameClose, StreamID: s.id, ErrMsg: werr.Error()})
+			c.removeStream(s.id, werr)
+			return
+		}
 	}
 
 	var pumpWG sync.WaitGroup
@@ -473,10 +523,15 @@ func (c *muxCarrier) runServerUDPSlot(id uint32, sl *serverUDPSlot) {
 	}
 }
 
-func (c *muxCarrier) chaffLoop() {
+func (c *muxCarrier) chaffLoop(chaffEnabled bool) {
 	defer c.wg.Done()
 	for {
-		delay := time.Duration(randIntRange(4000, 11000)) * time.Millisecond
+		var delay time.Duration
+		if chaffEnabled {
+			delay = time.Duration(randIntRange(4000, 11000)) * time.Millisecond
+		} else {
+			delay = 25 * time.Second
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-c.ctx.Done():
@@ -484,15 +539,72 @@ func (c *muxCarrier) chaffLoop() {
 			return
 		case <-timer.C:
 		}
-		if c.ActiveCount() == 0 {
+		idleKeepalive := !c.IsRetired() && time.Since(c.codec.LastActivity()) >= 22*time.Second
+		if !idleKeepalive && (!chaffEnabled || c.ActiveCount() == 0) {
 			continue
 		}
 		size := randIntRange(32, 160)
-		_ = c.codec.WriteFrame(wireFrame{
+		if !chaffEnabled {
+			size = 16
+		}
+		if err := c.codec.WriteFrame(wireFrame{
 			Type: FrameChaff,
 			Data: make([]byte, size),
+		}); err != nil {
+			_ = c.Close()
+			return
+		}
+	}
+}
+
+var errPeekTimeout = errors.New("peek timeout")
+
+func (s *muxStream) readFirstChunk(timeout time.Duration) ([]byte, error) {
+	s.recvMu.Lock()
+	if len(s.recvChunks) == 0 && !s.recvClosed {
+		timer := time.AfterFunc(timeout, func() {
+			s.recvMu.Lock()
+			s.recvCond.Broadcast()
+			s.recvMu.Unlock()
+		})
+		deadline := time.Now().Add(timeout)
+		for len(s.recvChunks) == 0 && !s.recvClosed && time.Now().Before(deadline) {
+			s.recvCond.Wait()
+		}
+		timer.Stop()
+	}
+	if len(s.recvChunks) == 0 {
+		if s.recvClosed {
+			err := s.recvErr
+			if err == nil {
+				err = io.EOF
+			}
+			s.recvMu.Unlock()
+			return nil, err
+		}
+		s.recvMu.Unlock()
+		return nil, errPeekTimeout
+	}
+	chunk := s.recvChunks[0]
+	s.recvChunks[0] = nil
+	s.recvChunks = s.recvChunks[1:]
+	s.recvBuffered -= len(chunk)
+	s.recvUnacked += len(chunk)
+	var creditToSend uint32
+	if !s.recvClosed && s.recvUnacked >= StreamCreditThreshold {
+		creditToSend = uint32(s.recvUnacked)
+		s.recvUnacked = 0
+	}
+	s.recvMu.Unlock()
+
+	if creditToSend > 0 {
+		_ = s.carrier.codec.WriteFrame(wireFrame{
+			Type:     FrameCredit,
+			StreamID: s.id,
+			Delta:    creditToSend,
 		})
 	}
+	return chunk, nil
 }
 
 type muxStream struct {

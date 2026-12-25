@@ -58,8 +58,24 @@ final class ServerSSH {
         });
         Session session=jsch.getSession(user,host,port);
         session.setConfig("StrictHostKeyChecking","yes");
-        session.setConfig("PreferredAuthentications",identity==null?"password":"publickey");
-        if(identity==null)session.setPassword(password);
+        session.setConfig("PreferredAuthentications",identity==null?"password,keyboard-interactive":"publickey");
+        if(identity==null) {
+            session.setPassword(password);
+            class KbdUserInfo implements UserInfo, UIKeyboardInteractive {
+                @Override public String getPassphrase() { return null; }
+                @Override public String getPassword() { return password; }
+                @Override public boolean promptPassword(String message) { return true; }
+                @Override public boolean promptPassphrase(String message) { return false; }
+                @Override public boolean promptYesNo(String message) { return false; }
+                @Override public void showMessage(String message) { }
+                @Override public String[] promptKeyboardInteractive(String dest, String name, String instruction, String[] prompt, boolean[] echo) {
+                    String[] answers = new String[prompt.length];
+                    java.util.Arrays.fill(answers, password);
+                    return answers;
+                }
+            }
+            session.setUserInfo(new KbdUserInfo());
+        }
         session.setTimeout(15000);
         boolean forwarded=false;
         try {

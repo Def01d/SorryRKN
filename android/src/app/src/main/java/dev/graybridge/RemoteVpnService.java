@@ -121,12 +121,12 @@ public class RemoteVpnService extends VpnService {
         if (netCallback != null) return;
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm == null) return;
-        NetworkRequest req = new NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build();
         ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network network) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return;
+                }
                 try { setUnderlyingNetworks(new Network[]{network}); } catch (Exception ignored) { }
                 Network prev = lastUnderlyingNetwork;
                 lastUnderlyingNetwork = network;
@@ -141,7 +141,7 @@ public class RemoteVpnService extends VpnService {
             }
         };
         try {
-            cm.registerNetworkCallback(req, cb);
+            cm.registerDefaultNetworkCallback(cb);
             netCallback = cb;
         } catch (Exception ignored) { }
     }
@@ -325,6 +325,10 @@ public class RemoteVpnService extends VpnService {
     }
 
     static JSONObject buildXrayConfig(int port, String password, JSONArray baseOutbounds, String proto, JSONArray directDomains) throws JSONException {
+        return buildXrayConfig(port, password, baseOutbounds, proto, directDomains, null);
+    }
+
+    static JSONObject buildXrayConfig(int port, String password, JSONArray baseOutbounds, String proto, JSONArray directDomains, String directDnsServer) throws JSONException {
         JSONObject account = new JSONObject().put("user", "local").put("pass", password);
         JSONObject settings = new JSONObject().put("auth", "password")
             .put("accounts", new JSONArray().put(account))
@@ -335,19 +339,25 @@ public class RemoteVpnService extends VpnService {
             .put("port", port)
             .put("listen", "127.0.0.1")
             .put("protocol", "socks")
-            .put("settings", settings);
-
-        boolean hasDirectDomains = directDomains != null && directDomains.length() > 0;
-        if (hasDirectDomains) {
-            listener.put("sniffing", new JSONObject()
+            .put("settings", settings)
+            .put("sniffing", new JSONObject()
                 .put("enabled", true)
                 .put("destOverride", new JSONArray().put("http").put("tls"))
                 .put("routeOnly", true));
-        }
 
         JSONArray outbounds = new JSONArray();
+        String primaryTag = "remote";
         for (int i = 0; i < baseOutbounds.length(); i++) {
-            outbounds.put(baseOutbounds.get(i));
+            JSONObject ob = new JSONObject(baseOutbounds.getJSONObject(i).toString());
+            if (i == 0) {
+                String t = ob.optString("tag", "").trim();
+                if (t.isEmpty()) {
+                    ob.put("tag", primaryTag);
+                } else {
+                    primaryTag = t;
+                }
+            }
+            outbounds.put(ob);
         }
         outbounds.put(new JSONObject().put("tag", "direct").put("protocol", "freedom"));
         outbounds.put(new JSONObject().put("tag", "block").put("protocol", "blackhole"));
@@ -356,34 +366,73 @@ public class RemoteVpnService extends VpnService {
 
         JSONArray dnsServers = new JSONArray();
         JSONArray directDomainPatterns = new JSONArray();
-        if (hasDirectDomains) {
+        if (directDomains != null && directDomains.length() > 0) {
             for (int i = 0; i < directDomains.length(); i++) {
                 String d = directDomains.optString(i, "").trim();
                 if (!d.isEmpty()) directDomainPatterns.put("domain:" + d);
             }
-            if (directDomainPatterns.length() > 0) {
-                dnsServers.put(new JSONObject()
-                    .put("address", "localhost")
-                    .put("domains", directDomainPatterns)
-                    .put("skipFallback", true));
-            }
         }
-        dnsServers.put("1.1.1.1");
-        dnsServers.put("8.8.8.8");
+        String directDns = (directDnsServer != null && !directDnsServer.trim().isEmpty())
+            ? directDnsServer.trim()
+            : "77.88.8.8";
+        if (directDomainPatterns.length() > 0) {
+            dnsServers.put(new JSONObject()
+                .put("address", directDns)
+                .put("port", 53)
+                .put("domains", directDomainPatterns)
+                .put("skipFallback", true));
+        }
+        // Use TCP DNS over the primary VPN outbound so DNS works reliably across
+        // every protocol (including Mirage, VLESS, gRPC, HTTPS relay, Hy2, SS2022)
+        // without depending on UDP ASSOCIATE or looping back into dns-out.
+        dnsServers.put("tcp://1.1.1.1");
+        dnsServers.put("tcp://8.8.8.8");
         JSONObject dns = new JSONObject()
+            .put("tag", "dns-internal")
             .put("queryStrategy", "UseIPv4")
             .put("servers", dnsServers);
 
         JSONArray rules = new JSONArray();
-        rules.put(new JSONObject().put("type", "field").put("port", 53).put("outboundTag", "dns-out"));
+        // CRITICAL: scope dns-out interception strictly to tun-in so Xray's own
+        // internal DNS queries (inboundTag=dns-internal) never loop back into dns-out.
+        rules.put(new JSONObject()
+            .put("type", "field")
+            .put("inboundTag", new JSONArray().put("tun-in"))
+            .put("port", 53)
+            .put("outboundTag", "dns-out"));
         if (directDomainPatterns.length() > 0) {
-            rules.put(new JSONObject().put("type", "field").put("domain", directDomainPatterns).put("outboundTag", "direct"));
+            rules.put(new JSONObject()
+                .put("type", "field")
+                .put("inboundTag", new JSONArray().put("dns-internal"))
+                .put("network", "udp")
+                .put("ip", new JSONArray().put(directDns))
+                .put("outboundTag", "direct"));
+        }
+        rules.put(new JSONObject()
+            .put("type", "field")
+            .put("inboundTag", new JSONArray().put("dns-internal"))
+            .put("outboundTag", primaryTag));
+        if (directDomainPatterns.length() > 0) {
+            rules.put(new JSONObject()
+                .put("type", "field")
+                .put("inboundTag", new JSONArray().put("tun-in"))
+                .put("domain", directDomainPatterns)
+                .put("outboundTag", "direct"));
         }
         // Reject raw public IPv6 destinations immediately so browsers/apps fall back to IPv4 without 20s timeout.
-        rules.put(new JSONObject().put("type", "field").put("ip", new JSONArray().put("2000::/3")).put("outboundTag", "block"));
+        rules.put(new JSONObject()
+            .put("type", "field")
+            .put("inboundTag", new JSONArray().put("tun-in"))
+            .put("ip", new JSONArray().put("2000::/3"))
+            .put("outboundTag", "block"));
         // Block HTTP/3 UDP:443 on TCP-based tunnels while keeping native UDP:443 open on Hysteria2 and Shadowsocks.
         if (!"hysteria".equals(proto) && !"shadowsocks".equals(proto)) {
-            rules.put(new JSONObject().put("type", "field").put("network", "udp").put("port", 443).put("outboundTag", "block"));
+            rules.put(new JSONObject()
+                .put("type", "field")
+                .put("inboundTag", new JSONArray().put("tun-in"))
+                .put("network", "udp")
+                .put("port", 443)
+                .put("outboundTag", "block"));
         }
 
         JSONObject routing = new JSONObject()
@@ -398,10 +447,30 @@ public class RemoteVpnService extends VpnService {
             .put("log", new JSONObject().put("loglevel", BuildConfig.DEBUG ? "debug" : "none"));
     }
 
+    private String detectPhysicalIpv4Dns() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return null;
+            Network activeNet = cm.getActiveNetwork();
+            if (activeNet == null) return null;
+            LinkProperties lp = cm.getLinkProperties(activeNet);
+            if (lp == null) return null;
+            for (InetAddress addr : lp.getDnsServers()) {
+                if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                    String ip = addr.getHostAddress();
+                    if (ip != null && !ip.startsWith("198.18.")) {
+                        return ip;
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     private void startXray(int port, String password, JSONArray outbounds, String proto) throws Exception {
         JSONArray directDomains = new JSONArray();
         try { directDomains = UserRules.domains(this, "direct_domains"); } catch (Exception ignored) { }
-        JSONObject config = buildXrayConfig(port, password, outbounds, proto, directDomains);
+        JSONObject config = buildXrayConfig(port, password, outbounds, proto, directDomains, detectPhysicalIpv4Dns());
         File exe = new File(getApplicationInfo().nativeLibraryDir, "libxray.so");
         File log = BuildConfig.DEBUG ? new File(getCacheDir(), "remote-engine-test.log") : new File("/dev/null");
         engine = new ProcessBuilder(exe.toString(), "run", "-config", "stdin:").redirectError(log).redirectOutput(log).start();
@@ -417,7 +486,7 @@ public class RemoteVpnService extends VpnService {
         try (OutputStream out = new FileOutputStream(yaml)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
         Builder builder = new Builder().setSession(sessionLabel).setMtu(mtu)
             .addAddress("198.18.0.1", 32).addAddress("fd00:1::1", 128).addRoute("0.0.0.0", 0).addRoute("::", 0)
-            .addDnsServer(mapDns ? "198.18.0.2" : "1.1.1.1").addDisallowedApplication(getPackageName()).setBlocking(false);
+            .addDnsServer("198.18.0.2").addDisallowedApplication(getPackageName()).setBlocking(false);
         AppExclusions.applyToBuilder(this, builder);
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
         fd = builder.establish();

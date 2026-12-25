@@ -195,6 +195,8 @@ func (s *Server) acceptLoop(ln net.Listener) {
 func (s *Server) handleConn(raw net.Conn) {
 	if tc, ok := raw.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(20 * time.Second)
 	}
 	tlsConn := tls.Server(raw, s.tlsCfg)
 	hsCtx, hsCancel := context.WithTimeout(s.ctx, 10*time.Second)
@@ -271,11 +273,124 @@ func (s *Server) handleConn(raw net.Conn) {
 	}
 
 	hooks := carrierHooks{
-		DialTCP: s.dialGuardedTCP,
-		OpenUDP: s.openGuardedUDP,
+		DialTCP:        s.dialGuardedTCP,
+		ValidateTCP:    s.validateGuardedTCP,
+		PeekSNIForWARP: s.shouldPeekSNIForWarp,
+		DialTCPWithSNI: s.dialGuardedTCPWithSNI,
+		OpenUDP:        s.openGuardedUDP,
 	}
 	mux := newMuxCarrier(s.ctx, codec, false, hooks, s.cfg.Chaff, nil)
 	mux.Wait()
+}
+
+func (s *Server) shouldPeekSNIForWarp(host string, port uint16) bool {
+	return port == 443 && s.cfg.WarpSOCKSAddr != "" && len(s.warpDomains) > 0 && net.ParseIP(strings.TrimSpace(host)) != nil
+}
+
+func (s *Server) validateGuardedTCP(ctx context.Context, _ byte, host string, port uint16) error {
+	if port == 0 {
+		return errors.New("неверный целевой порт")
+	}
+	_, err := s.resolveSafeTarget(ctx, host)
+	return err
+}
+
+func (s *Server) dialGuardedTCPWithSNI(ctx context.Context, atyp byte, host string, port uint16, sni string) (net.Conn, error) {
+	if sni != "" && s.shouldUseWarpDomain(sni) {
+		portStr := strconv.Itoa(int(port))
+		if c, werr := dialViaWarpSOCKS(ctx, s.cfg.WarpSOCKSAddr, net.JoinHostPort(sni, portStr)); werr == nil {
+			return c, nil
+		}
+	}
+	return s.dialGuardedTCP(ctx, atyp, host, port)
+}
+
+// extractTLSSNI inspects a TLS ClientHello record and returns the SNI hostname if present.
+func extractTLSSNI(data []byte) string {
+	// TLS record header: type(1)=0x16 (Handshake), version(2), length(2)
+	if len(data) < 5 || data[0] != 0x16 {
+		return ""
+	}
+	recLen := int(data[3])<<8 | int(data[4])
+	if recLen <= 0 {
+		return ""
+	}
+	end := 5 + recLen
+	if end > len(data) {
+		end = len(data)
+	}
+	hs := data[5:end]
+	// Handshake header: type(1)=0x01 (ClientHello), length(3)
+	if len(hs) < 4 || hs[0] != 0x01 {
+		return ""
+	}
+	pos := 4
+	// client_version(2) + random(32)
+	if pos+34 > len(hs) {
+		return ""
+	}
+	pos += 34
+	// session_id
+	if pos+1 > len(hs) {
+		return ""
+	}
+	sidLen := int(hs[pos])
+	pos += 1 + sidLen
+	// cipher_suites
+	if pos+2 > len(hs) {
+		return ""
+	}
+	csLen := int(hs[pos])<<8 | int(hs[pos+1])
+	pos += 2 + csLen
+	// compression_methods
+	if pos+1 > len(hs) {
+		return ""
+	}
+	compLen := int(hs[pos])
+	pos += 1 + compLen
+	// extensions
+	if pos+2 > len(hs) {
+		return ""
+	}
+	extTotal := int(hs[pos])<<8 | int(hs[pos+1])
+	pos += 2
+	extEnd := pos + extTotal
+	if extEnd > len(hs) {
+		extEnd = len(hs)
+	}
+	for pos+4 <= extEnd {
+		extType := int(hs[pos])<<8 | int(hs[pos+1])
+		extLen := int(hs[pos+2])<<8 | int(hs[pos+3])
+		pos += 4
+		if pos+extLen > extEnd {
+			break
+		}
+		if extType == 0x0000 { // server_name
+			ext := hs[pos : pos+extLen]
+			if len(ext) < 2 {
+				return ""
+			}
+			listLen := int(ext[0])<<8 | int(ext[1])
+			p := 2
+			if p+listLen > len(ext) {
+				listLen = len(ext) - p
+			}
+			for p+3 <= 2+listLen {
+				nameType := ext[p]
+				nameLen := int(ext[p+1])<<8 | int(ext[p+2])
+				p += 3
+				if p+nameLen > 2+listLen {
+					break
+				}
+				if nameType == 0x00 && nameLen > 0 && nameLen <= 253 {
+					return strings.ToLower(string(ext[p : p+nameLen]))
+				}
+				p += nameLen
+			}
+		}
+		pos += extLen
+	}
+	return ""
 }
 
 func (s *Server) authorizeKnock(req *http.Request) (knockData, bool) {
@@ -383,6 +498,8 @@ func (s *Server) dialGuardedTCP(ctx context.Context, _ byte, host string, port u
 		if derr == nil {
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
+				_ = tc.SetKeepAlive(true)
+				_ = tc.SetKeepAlivePeriod(30 * time.Second)
 			}
 			return c, nil
 		}

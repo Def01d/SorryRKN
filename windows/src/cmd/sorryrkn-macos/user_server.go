@@ -135,6 +135,18 @@ func newUserServerApp(dataDir, tunnelSock, tunnelTokenFile string) (*userServerA
 	if err != nil {
 		return nil, err
 	}
+	// Normalize any legacy human-readable fleet status strings into canonical states.
+	for i := range srvs.Servers {
+		for k, v := range srvs.Servers[i].Fleet {
+			if v != "running" && v != "stopped" && v != "missing" {
+				if srvs.Servers[i].Nodes[k] != "" {
+					srvs.Servers[i].Fleet[k] = "running"
+				} else {
+					delete(srvs.Servers[i].Fleet, k)
+				}
+			}
+		}
+	}
 
 	app := &userServerApp{
 		dataDir:     dataDir,
@@ -756,6 +768,31 @@ func (a *userServerApp) handler() http.Handler {
 		writeJSON(w, http.StatusOK, a.stateSnapshot(r.Context()))
 	})
 
+	mux.HandleFunc("/api/servers/forget-pin", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		a.mu.Lock()
+		for _, s := range a.servers.Servers {
+			if s.ID == req.ID {
+				delete(a.servers.Pins, fmt.Sprintf("%s:%d", s.Host, s.Port))
+				_ = saveServerPrefs(a.serversPath, a.servers)
+				break
+			}
+		}
+		a.mu.Unlock()
+		a.appendLog("Отпечаток SSH сброшен")
+		writeJSON(w, http.StatusOK, a.stateSnapshot(r.Context()))
+	})
+
 	mux.HandleFunc("/api/servers/probe-fingerprint", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
@@ -854,7 +891,7 @@ func (a *userServerApp) handler() http.Handler {
 							if res.NodeURL != "" {
 								s.Nodes[spec.Key] = res.NodeURL
 							}
-							s.Fleet[spec.Key] = res.Status
+							s.Fleet[spec.Key] = "running"
 						}
 						if spec.PurgeAct == selfhost.Action(req.Action) {
 							delete(s.Nodes, spec.Key)

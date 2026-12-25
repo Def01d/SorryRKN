@@ -11,6 +11,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type wireFrame struct {
@@ -36,13 +37,16 @@ type wireCodec struct {
 	sendSeq    uint64
 	framesSent uint64
 	sendBuf    []byte
+	plainBuf   []byte
 
 	readMu  sync.Mutex
 	recvSeq uint64
 	hdrBuf  [18]byte
+	readBuf []byte
 
-	bytesMoved atomic.Int64
-	jitterPad  bool
+	bytesMoved   atomic.Int64
+	lastActivity atomic.Int64
+	jitterPad    bool
 }
 
 func newWireCodec(rw io.ReadWriteCloser, isClient bool, keys sessionKeys, jitterPad bool) (*wireCodec, error) {
@@ -67,14 +71,16 @@ func newWireCodec(rw io.ReadWriteCloser, isClient bool, keys sessionKeys, jitter
 			return nil, err
 		}
 	}
-	return &wireCodec{
+	c := &wireCodec{
 		rw:        rw,
 		sendHdr:   sh,
 		sendBody:  sb,
 		recvHdr:   rh,
 		recvBody:  rb,
 		jitterPad: jitterPad,
-	}, nil
+	}
+	c.lastActivity.Store(time.Now().UnixNano())
+	return c, nil
 }
 
 func buildNonce(seq uint64) [12]byte {
@@ -86,6 +92,10 @@ func buildNonce(seq uint64) [12]byte {
 
 func (w *wireCodec) BytesMoved() int64 {
 	return w.bytesMoved.Load()
+}
+
+func (w *wireCodec) LastActivity() time.Time {
+	return time.Unix(0, w.lastActivity.Load())
 }
 
 func (w *wireCodec) Close() error {
@@ -140,14 +150,20 @@ func (w *wireCodec) WriteFrame(f wireFrame) error {
 	w.sendHdr.Seal(wire[:0], nonce[:], plainHdr[:], nil)
 
 	plainBodyStart := 18
-	// Reuse the scratch slice suffix safely after building plaintext.
-	plainBody := make([]byte, targetLen)
+	if cap(w.plainBuf) < targetLen {
+		w.plainBuf = make([]byte, targetLen)
+	}
+	plainBody := w.plainBuf[:targetLen]
 	copy(plainBody, payload)
+	if targetLen > len(payload) {
+		clear(plainBody[len(payload):targetLen])
+	}
 	w.sendBody.Seal(wire[plainBodyStart:plainBodyStart], nonce[:], plainBody, plainHdr[:])
 
 	n, err := w.rw.Write(wire)
 	if n > 0 {
 		w.bytesMoved.Add(int64(n))
+		w.lastActivity.Store(time.Now().UnixNano())
 	}
 	return err
 }
@@ -173,11 +189,16 @@ func (w *wireCodec) ReadFrame() (wireFrame, error) {
 		return zero, fmt.Errorf("некорректная длина кадра mirage: %d", bodyLen)
 	}
 
-	cipherBody := make([]byte, bodyLen+w.recvBody.Overhead())
+	need := bodyLen + w.recvBody.Overhead()
+	if cap(w.readBuf) < need {
+		w.readBuf = make([]byte, need)
+	}
+	cipherBody := w.readBuf[:need]
 	if _, err := io.ReadFull(w.rw, cipherBody); err != nil {
 		return zero, err
 	}
 	w.bytesMoved.Add(int64(len(w.hdrBuf) + len(cipherBody)))
+	w.lastActivity.Store(time.Now().UnixNano())
 
 	plainBody, err := w.recvBody.Open(cipherBody[:0], nonce[:], cipherBody, plainHdr)
 	if err != nil {

@@ -44,10 +44,11 @@ type Client struct {
 	lnMu sync.Mutex
 	ln   net.Listener
 
-	poolMu   sync.Mutex
-	active   *managedCarrier
-	retiring []*managedCarrier
-	dialing  chan struct{}
+	poolMu     sync.Mutex
+	active     *managedCarrier
+	retiring   []*managedCarrier
+	dialing    chan struct{}
+	prewarming bool
 
 	wg sync.WaitGroup
 }
@@ -213,6 +214,13 @@ func (c *Client) acquireCarrier(ctx context.Context) (*muxCarrier, error) {
 				if c.active.mux.BytesMoved() < c.active.byteLimit &&
 					time.Since(c.active.mux.createdAt) < c.active.ageLimit {
 					m := c.active.mux
+					nearByte := c.active.mux.BytesMoved() >= (c.active.byteLimit*4)/5
+					nearAge := time.Since(c.active.mux.createdAt) >= (c.active.ageLimit*4)/5
+					if (nearByte || nearAge) && !c.prewarming && c.dialing == nil {
+						c.prewarming = true
+						c.wg.Add(1)
+						go c.prewarmCarrier(c.active)
+					}
 					c.poolMu.Unlock()
 					return m, nil
 				}
@@ -262,6 +270,50 @@ func (c *Client) acquireCarrier(ctx context.Context) (*muxCarrier, error) {
 		}
 		return mc.mux, nil
 	}
+}
+
+func (c *Client) prewarmCarrier(prev *managedCarrier) {
+	defer c.wg.Done()
+	defer func() {
+		c.poolMu.Lock()
+		c.prewarming = false
+		c.poolMu.Unlock()
+	}()
+	mc, err := c.dialManagedCarrier(c.ctx)
+	if err != nil {
+		return
+	}
+	c.poolMu.Lock()
+	if c.ctx.Err() != nil {
+		c.poolMu.Unlock()
+		_ = mc.mux.Close()
+		return
+	}
+	if c.active == prev && prev != nil {
+		prev.mux.MarkRetired()
+		c.retiring = append(c.retiring, prev)
+		c.active = mc
+	} else if c.active == nil {
+		c.active = mc
+	} else {
+		c.poolMu.Unlock()
+		_ = mc.mux.Close()
+		return
+	}
+	c.reapRetiredLocked()
+	c.poolMu.Unlock()
+}
+
+func (c *Client) evictCarrier(stale *muxCarrier) {
+	if stale == nil {
+		return
+	}
+	c.poolMu.Lock()
+	if c.active != nil && c.active.mux == stale {
+		c.active = nil
+	}
+	c.poolMu.Unlock()
+	_ = stale.Close()
 }
 
 func (c *Client) reapRetiredLocked() {
@@ -395,6 +447,8 @@ func (c *Client) dialEndpoint(ctx context.Context, addr string) (*managedCarrier
 	defer stopClosing()
 	if tc, ok := rawConn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(20 * time.Second)
 	}
 
 	expectedPin := c.cfg.PinSHA256
@@ -485,8 +539,8 @@ func (c *Client) dialEndpoint(ctx context.Context, addr string) (*managedCarrier
 		return nil, err
 	}
 
-	byteLim := int64(randIntRange(6, 14)) * 1024 * 1024
-	ageLim := time.Duration(randIntRange(180, 360)) * time.Second
+	byteLim := int64(randIntRange(24, 48)) * 1024 * 1024
+	ageLim := time.Duration(randIntRange(300, 540)) * time.Second
 	mux := newMuxCarrier(c.ctx, codec, true, carrierHooks{}, c.cfg.Chaff, c.scheduleReap)
 
 	return &managedCarrier{
@@ -588,15 +642,24 @@ func (c *Client) handleSOCKS5(conn net.Conn) {
 			_, _ = conn.Write([]byte{0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 			return
 		}
-		stream, err := carrier.DialStream(dialCtx, atyp, host, port)
+		openCtx, openCancel := context.WithTimeout(dialCtx, 6*time.Second)
+		stream, err := carrier.DialStream(openCtx, atyp, host, port)
+		openCancel()
 		if err != nil {
-			select {
-			case <-carrier.Done():
-				// Stale carrier dropped mid-open: dial a fresh carrier once.
+			carrierFailed := errors.Is(err, errCarrierOpenTimeout) || errors.Is(err, errCarrierClosed)
+			if !carrierFailed {
+				select {
+				case <-carrier.Done():
+					carrierFailed = true
+				default:
+				}
+			}
+			if carrierFailed {
+				// Stale or half-open carrier dropped mid-open: evict it and dial a fresh carrier once.
+				c.evictCarrier(carrier)
 				if fresh, ferr := c.acquireCarrier(dialCtx); ferr == nil {
 					stream, err = fresh.DialStream(dialCtx, atyp, host, port)
 				}
-			default:
 			}
 		}
 		cancel()

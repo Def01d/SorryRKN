@@ -145,7 +145,7 @@ func NewProfileDNS(profile DNSProfile, rules DomainRules) *SmartDNS {
 	for _, address := range profile.Bootstrap {
 		s.fallbacks = append(s.fallbacks, newDNSClient(host.Hostname(), address))
 	}
-	for _, endpoint := range [][2]string{{"cloudflare-dns.com", "1.1.1.1"}, {"dns.google", "8.8.8.8"}, {"cloudflare-dns.com", "1.0.0.1"}, {"dns.google", "8.8.4.4"}} {
+	for _, endpoint := range [][2]string{{"cloudflare-dns.com", "1.1.1.1"}, {"dns.google", "8.8.8.8"}, {"dns.quad9.net", "9.9.9.9"}, {"cloudflare-dns.com", "1.0.0.1"}, {"dns.google", "8.8.4.4"}} {
 		s.public = append(s.public, dnsUpstream{url: "https://" + endpoint[0] + "/dns-query", client: newDNSClient(endpoint[0], endpoint[1])})
 	}
 	return s

@@ -811,3 +811,128 @@ func TestServerWarpDomainDetour(t *testing.T) {
 	}
 	warpHits.Wait()
 }
+
+func TestMirageSNIPeekRoutesIPToWarp(t *testing.T) {
+	// Capture a real TLS ClientHello with SNI="www.reddit.com" to verify both
+	// extractTLSSNI and Mirage server IP-to-WARP routing when TUN sends IPv4.
+	var helloBuf bytes.Buffer
+	clientPipe, serverPipe := net.Pipe()
+	go func() {
+		defer serverPipe.Close()
+		tmp := make([]byte, 4096)
+		n, _ := serverPipe.Read(tmp)
+		helloBuf.Write(tmp[:n])
+	}()
+	tlsCli := tls.Client(clientPipe, &tls.Config{ServerName: "www.reddit.com", InsecureSkipVerify: true})
+	_ = tlsCli.SetDeadline(time.Now().Add(500 * time.Millisecond))
+	_ = tlsCli.Handshake()
+	_ = clientPipe.Close()
+
+	hello := helloBuf.Bytes()
+	if got := extractTLSSNI(hello); got != "www.reddit.com" {
+		t.Fatalf("extractTLSSNI = %q, want www.reddit.com", got)
+	}
+
+	warpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer warpLn.Close()
+
+	gotTarget := make(chan string, 1)
+	go func() {
+		c, err := warpLn.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var hdr [2]byte
+		if _, err := io.ReadFull(c, hdr[:]); err != nil {
+			return
+		}
+		m := make([]byte, int(hdr[1]))
+		_, _ = io.ReadFull(c, m)
+		_, _ = c.Write([]byte{0x05, 0x00})
+		var rh [4]byte
+		if _, err := io.ReadFull(c, rh[:]); err != nil {
+			return
+		}
+		host, port, err := readSOCKSAddr(c, rh[3])
+		if err != nil {
+			return
+		}
+		gotTarget <- fmt.Sprintf("%s:%d", host, port)
+		_, _ = c.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 80})
+		peek := make([]byte, len(hello))
+		_, _ = io.ReadFull(c, peek)
+		_, _ = c.Write([]byte("SNI_WARP_OK"))
+	}()
+
+	secB64, pinHex, certPEM, keyPEM, err := GenerateCredentials("ya.ru")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, _ := DecodeSecret(secB64)
+	pin, _, _ := DecodePin(pinHex)
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:          "127.0.0.1:0",
+		Secret:              sec,
+		CertPEM:             certPEM,
+		KeyPEM:              keyPEM,
+		AllowPrivateTargets: true,
+		WarpSOCKSAddr:       warpLn.Addr().String(),
+		WarpDomains:         []string{"reddit.com"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := srv.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close() }()
+
+	_, portStr, _ := net.SplitHostPort(addr)
+	portNum, _ := strconv.Atoi(portStr)
+	cli, err := NewClient(&ClientConfig{
+		ServerHost: "127.0.0.1",
+		ServerPort: uint16(portNum),
+		SNI:        "ya.ru",
+		PinSHA256:  pin,
+		PinHex:     pinHex,
+		Secret:     sec,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	socksAddr, err := cli.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cli.Close() }()
+
+	// Connect using a raw IPv4 destination on port 443 (just like sing-box TUN does).
+	conn, err := dialSOCKS5Connect(socksAddr, "", "", "127.0.0.1", 443)
+	if err != nil {
+		t.Fatalf("dialSOCKS5Connect IPv4:443: %v", err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write(hello); err != nil {
+		t.Fatalf("write ClientHello: %v", err)
+	}
+	reply := make([]byte, 11)
+	if _, err := io.ReadFull(conn, reply); err != nil {
+		t.Fatalf("read reply: %v", err)
+	}
+	if string(reply) != "SNI_WARP_OK" {
+		t.Fatalf("got %q, want SNI_WARP_OK", string(reply))
+	}
+	select {
+	case target := <-gotTarget:
+		if target != "www.reddit.com:443" {
+			t.Fatalf("WARP target = %q, want www.reddit.com:443", target)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("WARP detour was not invoked via SNI peek")
+	}
+}
