@@ -15,13 +15,13 @@
   <a href="https://github.com/Def01d/SorryRKN/releases">Релизы</a>
 </p>
 
-## Android 1.4.0, Windows 1.9.4 и macOS 1.1.0
+## Android 1.4.1, Windows 1.9.5 и macOS 1.1.1
 
-Комплексное обновление стабильности сайтов, онлайн-игр и собственных VPS на всех трёх платформах:
-- **Защита от зависаний на IPv4-only VPS и сетях операторов:** подавление `AAAA` (`NOERROR`) и мгновенный сброс недоступных IPv6-соединений (`2000::/3`) теперь включены по умолчанию во всех режимах VPN (Windows, Android и macOS), а не только при маршруте через SSH
-- **SRKN-Mirage v1.1.0 и серверные протоколы:** автоматический переход на нейтральный SNI `ya.ru` (также для `Hysteria2`), автовосстановление сброшенных каналов, защита `UDP ASSOCIATE` для игр без смены NAT-порта, пул параллельных SSH-соединений в Windows против лимита `MaxSessions 10` и поддержка умного серверного обхода `403`/IPv6 через локальный SOCKS5
-- **Онлайн-игры и мобильные сети:** на `UDP:443` блокируется только браузерный `QUIC`, а игровые протоколы, `Hysteria2` и `Shadowsocks 2022` работают без ограничений; на Android `1.4.0` все протоколы объединены под маршрутизатором `Xray` с DNS `UseIPv4`, бесшовным переключением `Wi-Fi ↔ LTE` и автопереподключением
-- **macOS 1.1.0 с Kill Switch:** нативное SwiftUI-приложение с постоянной системной службой `LaunchDaemon`, ядром `PF Firewall`, выбором приложений для Kill Switch и строгой проверкой отсутствия утечки реального IP-адреса
+Комплексное обновление стабильности, дизайна и протокола `SRKN-Mirage v1.2.0` на всех трёх платформах:
+- **Android 1.4.1 — исправление открытия сайтов при включённом VPN:** устранён циклический перехват DNS внутри Xray (`inboundTag: ["tun-in"]` для `dns-out`, выделенный `dns-internal` с TCP-DNS `1.1.1.1`/`8.8.8.8` строго через основной VPN-выход и реальный физический DNS для прямых доменов), переход на `registerDefaultNetworkCallback` для переключений `Wi-Fi ↔ LTE` и поддержка `keyboard-interactive` в SSH
+- **Windows 1.9.5 — новый тёмный интерфейс «Мои VPS-серверы» в стиле macOS:** полностью переработанное окно управления серверами без белых Win32-кнопок — карточки серверов, 6 строк протоколов со статус-бейджами и кнопками в один клик, встроенный редактор VPS, поддержка SSH `keyboard-interactive` с понятными сообщениями об ошибках и дополнительный DoH-резерв Quad9 (`9.9.9.9`) для локального режима
+- **SRKN-Mirage v1.2.0:** серверный разбор TLS SNI на порту 443 для маршрутизации сайтов из списка WARP даже при подключении по IPv4 от TUN, фоновый прогрев несущих соединений без задержек при ротации, активный keepalive и сниженная нагрузка на GC
+- **macOS 1.1.1 — устранение утечки DNS к провайдеру:** системный помощник переключает DNS активного интерфейса macOS на шлюз TUN (`198.19.254.2`) с автоматическим бэкапом и восстановлением исходных DNS, исправлено отображение статусов протоколов, добавлены кнопки остановки и сброса SSH-ключа
 
 - **Исключения приложений (Android и Windows):** выбирайте установленные приложения на телефоне или запущенные сейчас на ПК программы (а также ввод `.exe` вручную), чтобы пускать их трафик напрямую мимо VPN и локальных обходов:
   - **Android** `VpnService.Builder.addDisallowedApplication` для обоих режимов (локальный обход DPI/Гео-DNS и VPN «Свой сервер / Подписки») с поиском, фильтром системных приложений и применением без переподключения вручную.
@@ -34,10 +34,10 @@
 
 | Платформа | Версия | Скачать | Требования |
 | --- | --- | --- | --- |
-| **Android** | **1.4.0** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.0/android/SorryRKN-Android-1.4.0.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
-| **Windows** | **1.9.4** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
-| **Windows Portable** | **1.9.4** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
-| **macOS (Apple Silicon)** | **1.1.0** | [**Скачать DMG**](https://github.com/Def01d/SorryRKN/releases/download/macos-v1.1.0/SorryRKN-macOS-arm64.dmg) | macOS 13.0+, Apple Silicon (M1–M4); встроенный Kill Switch |
+| **Android** | **1.4.1** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.1/android/SorryRKN-Android-1.4.1.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
+| **Windows** | **1.9.5** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
+| **Windows Portable** | **1.9.5** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
+| **macOS (Apple Silicon)** | **1.1.1** | [**Скачать DMG**](https://github.com/Def01d/SorryRKN/releases/download/macos-v1.1.1/SorryRKN-macOS-arm64.dmg) | macOS 13.0+, Apple Silicon (M1–M4); встроенный Kill Switch |
 
 [Что изменилось](CHANGELOG.md) · [Контрольные суммы Android](android/SHA256SUMS.txt) · [Контрольные суммы Windows](windows/SHA256SUMS.txt)
 
