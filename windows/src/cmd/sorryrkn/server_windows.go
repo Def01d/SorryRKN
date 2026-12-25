@@ -390,19 +390,19 @@ func createServerPage() {
 	smallBtn(sshSocksPurge, "Удалить", 822, 522, 102, 28)
 
 	// Right Pane — Editor Mode Controls (always created as child windows so GetDlgItem(1213) succeeds)
-	input(sshName, "", 308, 134, 598, 0)
-	input(sshHost, "", 308, 200, 468, 0)
-	input(sshPort, "22", 790, 200, 116, 0)
-	input(sshUser, "root", 308, 266, 240, 0)
-	input(sshPass, "", 562, 266, 344, 0x20)
-	smallBtn(sshRememberPass, "Запомнить пароль на этом ПК (DPAPI)", 308, 310, 326, 30)
-	input(sshKey, "", 308, 376, 598, 0)
+	input(sshName, "", 308, 140, 598, 0)
+	input(sshHost, "", 308, 204, 468, 0)
+	input(sshPort, "22", 790, 204, 116, 0)
+	input(sshUser, "root", 308, 268, 240, 0)
+	input(sshPass, "", 562, 268, 344, 0x20)
+	smallBtn(sshRememberPass, "Запомнить пароль на этом ПК (DPAPI)", 308, 312, 326, 30)
+	input(sshKey, "", 308, 378, 598, 0)
 	smallBtn(sshForget, "Сбросить отпечаток SSH", 308, 434, 210, 32)
 	smallBtn(sshCancelEdit, "Отмена", 666, 434, 106, 32)
 	smallBtn(sshSaveServer, "Сохранить", 782, 434, 124, 32)
 
-	// Bottom Activity / Output Strip (always visible)
-	field("EDIT", serverLogMessage, sshOutput, 294, 580, 636, 40, 0x00210844)
+	// Bottom Activity / Output Strip (always visible, no harsh white scrollbar)
+	field("EDIT", serverLogMessage, sshOutput, 296, 580, 632, 38, 0x00010844)
 
 	rebuildServerList()
 	syncServerForm()
@@ -463,16 +463,16 @@ func paintServerPage(dc uintptr) {
 				sub = fmt.Sprintf("%s@%s:%d", s.User, s.Host, s.Port)
 			}
 		}
-		text(dc, title, 308, 72, 600, 26, 17, WHITE, 600, false)
-		text(dc, sub, 308, 98, 600, 18, 11, GRAY, 400, false)
-		line(dc, 308, 104+18, 906, 104+18, BORDER)
+		text(dc, title, 308, 70, 600, 26, 17, WHITE, 600, false)
+		text(dc, sub, 308, 95, 600, 16, 11, GRAY, 400, false)
+		line(dc, 308, 114, 906, 114, BORDER)
 
-		text(dc, "Название сервера (например, Сербия)", 308, 114, 420, 18, 11, GRAY, 500, false)
-		text(dc, "IP-адрес или домен VPS", 308, 180, 440, 18, 11, GRAY, 500, false)
-		text(dc, "Порт SSH", 790, 180, 116, 18, 11, GRAY, 500, false)
-		text(dc, "Пользователь SSH", 308, 246, 240, 18, 11, GRAY, 500, false)
-		text(dc, "Пароль SSH", 562, 246, 344, 18, 11, GRAY, 500, false)
-		text(dc, "Путь к приватному SSH-ключу (необязательно)", 308, 356, 560, 18, 11, GRAY, 500, false)
+		text(dc, "Название сервера (например, Сербия)", 308, 121, 420, 16, 11, GRAY, 500, false)
+		text(dc, "IP-адрес или домен VPS", 308, 185, 440, 16, 11, GRAY, 500, false)
+		text(dc, "Порт SSH", 790, 185, 116, 16, 11, GRAY, 500, false)
+		text(dc, "Пользователь SSH", 308, 249, 240, 16, 11, GRAY, 500, false)
+		text(dc, "Пароль SSH", 562, 249, 344, 16, 11, GRAY, 500, false)
+		text(dc, "Путь к приватному SSH-ключу (необязательно)", 308, 359, 560, 16, 11, GRAY, 500, false)
 
 		hint := "Отпечаток SSH проверяется при первом подключении и защищает от подмены сервера"
 		if !editingNewServer {

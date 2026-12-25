@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -605,6 +606,94 @@ func (s *muxStream) readFirstChunk(timeout time.Duration) ([]byte, error) {
 		})
 	}
 	return chunk, nil
+}
+
+// extractTLSSNI inspects a TLS ClientHello record and returns the SNI hostname if present.
+func extractTLSSNI(data []byte) string {
+	// TLS record header: type(1)=0x16 (Handshake), version(2), length(2)
+	if len(data) < 5 || data[0] != 0x16 {
+		return ""
+	}
+	recLen := int(data[3])<<8 | int(data[4])
+	if recLen <= 0 {
+		return ""
+	}
+	end := 5 + recLen
+	if end > len(data) {
+		end = len(data)
+	}
+	hs := data[5:end]
+	// Handshake header: type(1)=0x01 (ClientHello), length(3)
+	if len(hs) < 4 || hs[0] != 0x01 {
+		return ""
+	}
+	pos := 4
+	// client_version(2) + random(32)
+	if pos+34 > len(hs) {
+		return ""
+	}
+	pos += 34
+	// session_id
+	if pos+1 > len(hs) {
+		return ""
+	}
+	sidLen := int(hs[pos])
+	pos += 1 + sidLen
+	// cipher_suites
+	if pos+2 > len(hs) {
+		return ""
+	}
+	csLen := int(hs[pos])<<8 | int(hs[pos+1])
+	pos += 2 + csLen
+	// compression_methods
+	if pos+1 > len(hs) {
+		return ""
+	}
+	compLen := int(hs[pos])
+	pos += 1 + compLen
+	// extensions
+	if pos+2 > len(hs) {
+		return ""
+	}
+	extTotal := int(hs[pos])<<8 | int(hs[pos+1])
+	pos += 2
+	extEnd := pos + extTotal
+	if extEnd > len(hs) {
+		extEnd = len(hs)
+	}
+	for pos+4 <= extEnd {
+		extType := int(hs[pos])<<8 | int(hs[pos+1])
+		extLen := int(hs[pos+2])<<8 | int(hs[pos+3])
+		pos += 4
+		if pos+extLen > extEnd {
+			break
+		}
+		if extType == 0x0000 { // server_name
+			ext := hs[pos : pos+extLen]
+			if len(ext) < 2 {
+				return ""
+			}
+			listLen := int(ext[0])<<8 | int(ext[1])
+			p := 2
+			if p+listLen > len(ext) {
+				listLen = len(ext) - p
+			}
+			for p+3 <= 2+listLen {
+				nameType := ext[p]
+				nameLen := int(ext[p+1])<<8 | int(ext[p+2])
+				p += 3
+				if p+nameLen > 2+listLen {
+					break
+				}
+				if nameType == 0x00 && nameLen > 0 && nameLen <= 253 {
+					return strings.ToLower(string(ext[p : p+nameLen]))
+				}
+				p += nameLen
+			}
+		}
+		pos += extLen
+	}
+	return ""
 }
 
 type muxStream struct {
