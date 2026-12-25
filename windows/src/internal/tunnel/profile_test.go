@@ -4,12 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"sorryrkn/internal/mirage"
 )
@@ -243,5 +248,135 @@ func TestDefaultIPv4SafeMTUAndQUICOnlyPolicy(t *testing.T) {
 	}
 	if hy2Cfg["inbounds"].([]object)[0]["mtu"] != 1360 {
 		t.Fatalf("expected MTU 1360 on Hysteria2 outbound, got %v", hy2Cfg["inbounds"].([]object)[0]["mtu"])
+	}
+}
+
+func TestDirectDNSServerNoDetourAndSingBoxRun(t *testing.T) {
+	sec, pin, _, _, err := mirage.GenerateCredentials("edge.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := parseNode("mirage://" + sec + "@127.0.0.1:2096?sni=edge.example.org&pin=" + pin + "#MirageTest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := configForOptions(context.Background(), p, Options{
+		DirectDNSServer:   "192.168.0.1",
+		DirectDomains:     []string{"gosuslugi.ru"},
+		VerifyInboundPort: 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := attachMirageBridge(context.Background(), p, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close()
+
+	servers := cfg["dns"].(object)["servers"].([]object)
+	foundDirect := false
+	for _, s := range servers {
+		if s["tag"] == "direct-dns" {
+			foundDirect = true
+			if s["type"] != "udp" || s["server"] != "192.168.0.1" {
+				t.Fatalf("unexpected direct-dns server: %+v", s)
+			}
+			if _, hasDetour := s["detour"]; hasDetour {
+				t.Fatalf("direct-dns must omit detour (sing-box 1.12+ rejects detour to empty direct outbound): %+v", s)
+			}
+		}
+	}
+	if !foundDirect {
+		t.Fatal("missing direct-dns server")
+	}
+
+	// If sing-box binary is available locally on macOS, validate both `check`
+	// (full TUN config) and `run` (non-TUN clone with identical DNS/route/outbounds).
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	candidates := []string{
+		filepath.Join("..", "..", "..", "..", "macos", "runtime", "tunnel", "sing-box"),
+		"/Applications/SorryRKN.app/Contents/Resources/sing-box",
+	}
+	singBoxPath := ""
+	for _, c := range candidates {
+		if st, serr := os.Stat(c); serr == nil && !st.IsDir() {
+			singBoxPath = c
+			break
+		}
+	}
+	if singBoxPath == "" {
+		return
+	}
+
+	fullJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCmd := exec.Command(singBoxPath, "check", "-c", "stdin")
+	checkCmd.Stdin = strings.NewReader(string(fullJSON))
+	if out, cerr := checkCmd.CombinedOutput(); cerr != nil {
+		t.Fatalf("sing-box check failed: %v\n%s", cerr, string(out))
+	}
+
+	// Run sing-box without TUN inbound so start service (including dns-transport)
+	// executes without requiring root privileges.
+	cfg["inbounds"] = []object{}
+	runJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runCmd := exec.CommandContext(ctx, singBoxPath, "run", "-c", "stdin", "--disable-color")
+	runCmd.Stdin = strings.NewReader(string(runJSON))
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCmd.Stdout = pw
+	runCmd.Stderr = pw
+	if err := runCmd.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		t.Fatalf("sing-box start failed: %v", err)
+	}
+	_ = pw.Close()
+
+	started := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 4096)
+		var acc strings.Builder
+		for {
+			n, rerr := pr.Read(buf)
+			if n > 0 {
+				acc.Write(buf[:n])
+				if strings.Contains(acc.String(), "sing-box started") {
+					started <- ""
+					return
+				}
+			}
+			if rerr != nil {
+				started <- acc.String()
+				return
+			}
+		}
+	}()
+
+	select {
+	case out := <-started:
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		_ = pr.Close()
+		if out != "" {
+			t.Fatalf("sing-box exited before starting:\n%s", out)
+		}
+	case <-ctx.Done():
+		_ = runCmd.Process.Kill()
+		_ = runCmd.Wait()
+		_ = pr.Close()
+		t.Fatal("timed out waiting for sing-box started")
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"sorryrkn/internal/core"
 )
 
-const macOSAppVersion = "1.1.1"
+const macOSAppVersion = "1.1.2"
 
 func main() {
 	if len(os.Args) < 2 {

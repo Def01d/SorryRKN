@@ -63,18 +63,40 @@ func (d *DarwinDNS) DetectPhysicalIPv4DNS() string {
 	if err != nil {
 		return ""
 	}
+	return parseScutilPhysicalIPv4DNS(string(out), iface)
+}
+
+func parseScutilPhysicalIPv4DNS(scutilOut, preferredIface string) string {
 	var firstAny string
-	var currentIface string
-	for _, raw := range strings.Split(string(out), "\n") {
+	var blockIface string
+	var blockServers []string
+	var matched string
+
+	flushBlock := func() {
+		if len(blockServers) == 0 {
+			blockIface = ""
+			return
+		}
+		if matched == "" && preferredIface != "" && blockIface == preferredIface {
+			matched = blockServers[0]
+		}
+		if firstAny == "" && !strings.HasPrefix(blockIface, "utun") {
+			firstAny = blockServers[0]
+		}
+		blockIface = ""
+		blockServers = nil
+	}
+
+	for _, raw := range strings.Split(scutilOut, "\n") {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "resolver #") {
-			currentIface = ""
+			flushBlock()
 			continue
 		}
 		if strings.HasPrefix(line, "if_index") {
 			if start := strings.Index(line, "("); start >= 0 {
 				if end := strings.Index(line[start:], ")"); end > 1 {
-					currentIface = line[start+1 : start+end]
+					blockIface = line[start+1 : start+end]
 				}
 			}
 			continue
@@ -92,13 +114,12 @@ func (d *DarwinDNS) DetectPhysicalIPv4DNS() string {
 			if strings.HasPrefix(ipStr, "198.19.254.") || strings.HasPrefix(ipStr, "198.18.") {
 				continue
 			}
-			if iface != "" && currentIface == iface {
-				return ipStr
-			}
-			if firstAny == "" {
-				firstAny = ipStr
-			}
+			blockServers = append(blockServers, ipStr)
 		}
+	}
+	flushBlock()
+	if matched != "" {
+		return matched
 	}
 	return firstAny
 }

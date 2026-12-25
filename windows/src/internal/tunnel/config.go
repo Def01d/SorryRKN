@@ -277,7 +277,10 @@ func configForOptions(ctx context.Context, p Profile, opts Options) (object, err
 	cfg["outbounds"] = append(outs, object{"type": "direct", "tag": "direct"})
 	directDNS := object{"type": "local", "tag": "direct-dns"}
 	if ip := net.ParseIP(strings.TrimSpace(opts.DirectDNSServer)); ip != nil && ip.To4() != nil {
-		directDNS = object{"type": "udp", "server": ip.To4().String(), "detour": "direct", "tag": "direct-dns"}
+		// Omit "detour": sing-box 1.12+ rejects detouring a DNS server to an empty
+		// direct outbound; with route.auto_detect_interface=true, an un-detoured
+		// UDP DNS server dials directly via the physical default interface.
+		directDNS = object{"type": "udp", "server": ip.To4().String(), "tag": "direct-dns"}
 	}
 	cfg["dns"] = object{
 		"servers": []object{

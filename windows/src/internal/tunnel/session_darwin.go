@@ -72,6 +72,7 @@ type darwinChild struct {
 	readyOnce sync.Once
 	mu        sync.Mutex
 	tail      string
+	lastFatal string
 	onLine    func(string)
 }
 
@@ -86,8 +87,13 @@ func (l *darwinChild) Write(b []byte) (int, error) {
 	}
 	for _, rawLine := range strings.Split(string(b), "\n") {
 		trimmed := strings.TrimSpace(rawLine)
-		if trimmed != "" && l.onLine != nil {
-			l.onLine(trimmed)
+		if trimmed != "" {
+			if strings.Contains(trimmed, "FATAL") {
+				l.lastFatal = trimmed
+			}
+			if l.onLine != nil {
+				l.onLine(trimmed)
+			}
 		}
 	}
 	if len(text) > 128 {
@@ -464,6 +470,12 @@ func (d *DarwinController) startSingBox(ctx context.Context, cfg object) (*darwi
 	case <-child.ready:
 		return child, nil
 	case <-child.done:
+		child.mu.Lock()
+		fatal := child.lastFatal
+		child.mu.Unlock()
+		if fatal != "" {
+			return nil, fmt.Errorf("sing-box завершился до запуска интерфейса: %s", fatal)
+		}
 		return nil, errors.New("sing-box завершился до запуска интерфейса")
 	case <-time.After(12 * time.Second):
 		d.terminateChild(child)
