@@ -1,17 +1,17 @@
 {
   "platform": "android",
   "applicationId": "io.github.def01d.sorryrkn",
-  "versionCode": 10400,
-  "versionName": "1.4.0",
+  "versionCode": 10401,
+  "versionName": "1.4.1",
   "minSdk": 26,
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.0/android/SorryRKN-Android-1.4.0.apk",
-  "size": 60536321,
-  "sha256": "43e31d29211f8640fae31edadc14bfe985df67260d28f0c45609d93b8cca27d4",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.1/android/SorryRKN-Android-1.4.1.apk",
+  "size": 60552705,
+  "sha256": "e26010c96c89edd39f4dfd0d34fdf9e77a2a67a1513cc3172f72b42586494f0d",
   "certificateSha256": "62d06753eab97aa19304d8adcdcdcf6bf5fe4e72e58336dd7085de4236880f1f",
-  "notes": "Все протоколы включая SRKN-Mirage v1.1.0 объединены под маршрутизатором Xray с DNS UseIPv4 и защитой от IPv6-зависаний. Добавлены поддержка списка прямых доменов в режиме VPN, мобильный MTU 1360/1380, бесшовное переключение между Wi-Fi и LTE и автопереподключение при обрывах связи",
-  "signed": "eyJwbGF0Zm9ybSI6ImFuZHJvaWQiLCJhcHBsaWNhdGlvbklkIjoiaW8uZ2l0aHViLmRlZjAxZC5zb3JyeXJrbiIsInZlcnNpb25Db2RlIjoxMDQwMCwidmVyc2lvbk5hbWUiOiIxLjQuMCIsIm1pblNkayI6MjYsInVybCI6Imh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbS9EZWYwMWQvU29ycnlSS04vYW5kcm9pZC12MS40LjAvYW5kcm9pZC9Tb3JyeVJLTi1BbmRyb2lkLTEuNC4wLmFwayIsInNpemUiOjYwNTM2MzIxLCJzaGEyNTYiOiI0M2UzMWQyOTIxMWY4NjQwZmFlMzFlZGFkYzE0YmZlOTg1ZGY2NzI2MGQyOGYwYzQ1NjA5ZDkzYjhjY2EyN2Q0IiwiY2VydGlmaWNhdGVTaGEyNTYiOiI2MmQwNjc1M2VhYjk3YWExOTMwNGQ4YWRjZGNkY2Y2YmY1ZmU0ZTcyZTU4MzM2ZGQ3MDg1ZGU0MjM2ODgwZjFmIiwibm90ZXMiOiLQktGB0LUg0L/RgNC+0YLQvtC60L7Qu9GLINCy0LrQu9GO0YfQsNGPIFNSS04tTWlyYWdlIHYxLjEuMCDQvtCx0YrQtdC00LjQvdC10L3RiyDQv9C+0LQg0LzQsNGA0YjRgNGD0YLQuNC30LDRgtC+0YDQvtC8IFhyYXkg0YEgRE5TIFVzZUlQdjQg0Lgg0LfQsNGJ0LjRgtC+0Lkg0L7RgiBJUHY2LdC30LDQstC40YHQsNC90LjQuS4g0JTQvtCx0LDQstC70LXQvdGLINC/0L7QtNC00LXRgNC20LrQsCDRgdC/0LjRgdC60LAg0L/RgNGP0LzRi9GFINC00L7QvNC10L3QvtCyINCyINGA0LXQttC40LzQtSBWUE4sINC80L7QsdC40LvRjNC90YvQuSBNVFUgMTM2MC8xMzgwLCDQsdC10YHRiNC+0LLQvdC+0LUg0L/QtdGA0LXQutC70Y7Rh9C10L3QuNC1INC80LXQttC00YMgV2ktRmkg0LggTFRFINC4INCw0LLRgtC+0L/QtdGA0LXQv9C+0LTQutC70Y7Rh9C10L3QuNC1INC/0YDQuCDQvtCx0YDRi9Cy0LDRhSDRgdCy0Y/Qt9C4In0=",
+  "notes": "Исправлено открытие сайтов при включённом VPN (устранён циклический перехват DNS внутри Xray, добавлен надёжный TCP-DNS через туннель и физический DNS для прямых доменов). Улучшено переключение Wi-Fi и LTE без ложных перезапусков, добавлена поддержка SSH keyboard-interactive и обновлён клиент SRKN-Mirage v1.2.0",
+  "signed": "eyJwbGF0Zm9ybSI6ImFuZHJvaWQiLCJhcHBsaWNhdGlvbklkIjoiaW8uZ2l0aHViLmRlZjAxZC5zb3JyeXJrbiIsInZlcnNpb25Db2RlIjoxMDQwMSwidmVyc2lvbk5hbWUiOiIxLjQuMSIsIm1pblNkayI6MjYsInVybCI6Imh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbS9EZWYwMWQvU29ycnlSS04vYW5kcm9pZC12MS40LjEvYW5kcm9pZC9Tb3JyeVJLTi1BbmRyb2lkLTEuNC4xLmFwayIsInNpemUiOjYwNTUyNzA1LCJzaGEyNTYiOiJlMjYwMTBjOTZjODllZGQzOWY0ZGZkMGQzNGZkZjllNzdhMmE2N2ExNTEzY2MzMTcyZjcyYjQyNTg2NDk0ZjBkIiwiY2VydGlmaWNhdGVTaGEyNTYiOiI2MmQwNjc1M2VhYjk3YWExOTMwNGQ4YWRjZGNkY2Y2YmY1ZmU0ZTcyZTU4MzM2ZGQ3MDg1ZGU0MjM2ODgwZjFmIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3QviDQvtGC0LrRgNGL0YLQuNC1INGB0LDQudGC0L7QsiDQv9GA0Lgg0LLQutC70Y7Rh9GR0L3QvdC+0LwgVlBOICjRg9GB0YLRgNCw0L3RkdC9INGG0LjQutC70LjRh9C10YHQutC40Lkg0L/QtdGA0LXRhdCy0LDRgiBETlMg0LLQvdGD0YLRgNC4IFhyYXksINC00L7QsdCw0LLQu9C10L0g0L3QsNC00ZHQttC90YvQuSBUQ1AtRE5TINGH0LXRgNC10Lcg0YLRg9C90L3QtdC70Ywg0Lgg0YTQuNC30LjRh9C10YHQutC40LkgRE5TINC00LvRjyDQv9GA0Y/QvNGL0YUg0LTQvtC80LXQvdC+0LIpLiDQo9C70YPRh9GI0LXQvdC+INC/0LXRgNC10LrQu9GO0YfQtdC90LjQtSBXaS1GaSDQuCBMVEUg0LHQtdC3INC70L7QttC90YvRhSDQv9C10YDQtdC30LDQv9GD0YHQutC+0LIsINC00L7QsdCw0LLQu9C10L3QsCDQv9C+0LTQtNC10YDQttC60LAgU1NIIGtleWJvYXJkLWludGVyYWN0aXZlINC4INC+0LHQvdC+0LLQu9GR0L0g0LrQu9C40LXQvdGCIFNSS04tTWlyYWdlIHYxLjIuMCJ9",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1797718063,
-  "expires": 1813270063,
-  "signature": "MEQCICveUEUNZ2g2CYjMKTxooxDsjyG+KIU8zFgQZAU1VSMTAiA1PhvEgTw5irKAkYxjwckkMUUn5yUl1JwQNZuIMqhmqw=="
+  "signedAt": 1798187407,
+  "expires": 1813739407,
+  "signature": "MEQCIEOwB66IrmqcNm6CoZ8JjhEufu+Q+HWVu1Lo7D1bmVFXAiAe0cyjmtw3zyPaRaXJp15s4+koJODJhTbIifnYti8CWQ=="
 }

@@ -1,14 +1,14 @@
 {
   "platform": "windows-x64",
-  "versionCode": 10904,
-  "versionName": "1.9.4",
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.4/windows/SorryRKN-Windows-1.9.4-Setup.exe",
-  "notes": "Исправлены зависания сайтов и онлайн-игр на IPv4-only серверах во всех режимах VPN. Для режима «VPN через SSH» добавлен пул параллельных SSH-соединений против лимита MaxSessions 10. Обновлён протокол SRKN-Mirage v1.1.0 (SNI ya.ru и устойчивый UDP для игр), добавлена точечная фильтрация только QUIC на UDP:443 при MTU 1400 и защита от конфликтов со сторонними WinDivert-программами",
-  "size": 43950654,
-  "sha256": "f16edc9c7038c19648217a1656707559827ab6c29f5ab7c057d7eafb2bb82e1b",
-  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTA0LCJ2ZXJzaW9uTmFtZSI6IjEuOS40IiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuNC93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjQtU2V0dXAuZXhlIiwibm90ZXMiOiLQmNGB0L/RgNCw0LLQu9C10L3RiyDQt9Cw0LLQuNGB0LDQvdC40Y8g0YHQsNC50YLQvtCyINC4INC+0L3Qu9Cw0LnQvS3QuNCz0YAg0L3QsCBJUHY0LW9ubHkg0YHQtdGA0LLQtdGA0LDRhSDQstC+INCy0YHQtdGFINGA0LXQttC40LzQsNGFIFZQTi4g0JTQu9GPINGA0LXQttC40LzQsCDCq1ZQTiDRh9C10YDQtdC3IFNTSMK7INC00L7QsdCw0LLQu9C10L0g0L/Rg9C7INC/0LDRgNCw0LvQu9C10LvRjNC90YvRhSBTU0gt0YHQvtC10LTQuNC90LXQvdC40Lkg0L/RgNC+0YLQuNCyINC70LjQvNC40YLQsCBNYXhTZXNzaW9ucyAxMC4g0J7QsdC90L7QstC70ZHQvSDQv9GA0L7RgtC+0LrQvtC7IFNSS04tTWlyYWdlIHYxLjEuMCAoU05JIHlhLnJ1INC4INGD0YHRgtC+0LnRh9C40LLRi9C5IFVEUCDQtNC70Y8g0LjQs9GAKSwg0LTQvtCx0LDQstC70LXQvdCwINGC0L7Rh9C10YfQvdCw0Y8g0YTQuNC70YzRgtGA0LDRhtC40Y8g0YLQvtC70YzQutC+IFFVSUMg0L3QsCBVRFA6NDQzINC/0YDQuCBNVFUgMTQwMCDQuCDQt9Cw0YnQuNGC0LAg0L7RgiDQutC+0L3RhNC70LjQutGC0L7QsiDRgdC+INGB0YLQvtGA0L7QvdC90LjQvNC4IFdpbkRpdmVydC3Qv9GA0L7Qs9GA0LDQvNC80LDQvNC4Iiwic2l6ZSI6NDM5NTA2NTQsInNoYTI1NiI6ImYxNmVkYzljNzAzOGMxOTY0ODIxN2ExNjU2NzA3NTU5ODI3YWI2YzI5ZjVhYjdjMDU3ZDdlYWZiMmJiODJlMWIifQ==",
+  "versionCode": 10905,
+  "versionName": "1.9.5",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5-Setup.exe",
+  "notes": "Новый тёмный интерфейс «Мои VPS-серверы» в стиле macOS с карточками серверов и таблицей всех 6 протоколов. Добавлена поддержка SSH keyboard-interactive и понятные сообщения об ошибках входа. Обновлён SRKN-Mirage v1.2.0 (фоновый прогрев соединений без задержек, keepalive и серверный SNI-роутинг для WARP) и добавлен DoH-резерв Quad9 (9.9.9.9) для локального режима",
+  "size": 43955503,
+  "sha256": "fcefedfa751a2d3966a0aa9daf2b706a01962e117253c3013c2db8f7bdb0f220",
+  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTA1LCJ2ZXJzaW9uTmFtZSI6IjEuOS41IiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuNS93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjUtU2V0dXAuZXhlIiwibm90ZXMiOiLQndC+0LLRi9C5INGC0ZHQvNC90YvQuSDQuNC90YLQtdGA0YTQtdC50YEgwqvQnNC+0LggVlBTLdGB0LXRgNCy0LXRgNGLwrsg0LIg0YHRgtC40LvQtSBtYWNPUyDRgSDQutCw0YDRgtC+0YfQutCw0LzQuCDRgdC10YDQstC10YDQvtCyINC4INGC0LDQsdC70LjRhtC10Lkg0LLRgdC10YUgNiDQv9GA0L7RgtC+0LrQvtC70L7Qsi4g0JTQvtCx0LDQstC70LXQvdCwINC/0L7QtNC00LXRgNC20LrQsCBTU0gga2V5Ym9hcmQtaW50ZXJhY3RpdmUg0Lgg0L/QvtC90Y/RgtC90YvQtSDRgdC+0L7QsdGJ0LXQvdC40Y8g0L7QsSDQvtGI0LjQsdC60LDRhSDQstGF0L7QtNCwLiDQntCx0L3QvtCy0LvRkdC9IFNSS04tTWlyYWdlIHYxLjIuMCAo0YTQvtC90L7QstGL0Lkg0L/RgNC+0LPRgNC10LIg0YHQvtC10LTQuNC90LXQvdC40Lkg0LHQtdC3INC30LDQtNC10YDQttC10LosIGtlZXBhbGl2ZSDQuCDRgdC10YDQstC10YDQvdGL0LkgU05JLdGA0L7Rg9GC0LjQvdCzINC00LvRjyBXQVJQKSDQuCDQtNC+0LHQsNCy0LvQtdC9IERvSC3RgNC10LfQtdGA0LIgUXVhZDkgKDkuOS45LjkpINC00LvRjyDQu9C+0LrQsNC70YzQvdC+0LPQviDRgNC10LbQuNC80LAiLCJzaXplIjo0Mzk1NTUwMywic2hhMjU2IjoiZmNlZmVkZmE3NTFhMmQzOTY2YTBhYTlkYWYyYjcwNmEwMTk2MmUxMTcyNTNjMzAxM2MyZGI4ZjdiZGIwZjIyMCJ9",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1797718063,
-  "expires": 1813270063,
-  "signature": "MEYCIQDqSja1NZF6GllJmQX1bzl12/t5EFjlVHA5MuzjCc/GqgIhAJa9Mn0I2pC5iqe+FwvSLsONG6CztjRm/xGx6ieot153"
+  "signedAt": 1798187407,
+  "expires": 1813739407,
+  "signature": "MEYCIQCQ971rmnl1KbFPKAW2xQ8w8ttrEsZAjZdL/R3Se2/AngIhAJVVd2nPfh+iTrfgA1qVK6qBSCAo6wlyFmqIcmKSruhP"
 }
