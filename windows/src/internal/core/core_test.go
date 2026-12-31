@@ -18,7 +18,10 @@ import (
 )
 
 func TestProfilesBundled(t *testing.T) {
-	root := "../../runtime/zapret"
+	root, e := filepath.Abs("../../runtime/zapret")
+	if e != nil {
+		t.Fatal(e)
+	}
 	c, e := LoadCatalog(root)
 	if e != nil {
 		t.Fatal(e)
