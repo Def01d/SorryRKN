@@ -15,6 +15,13 @@
   <a href="https://github.com/Def01d/SorryRKN/releases">Релизы</a>
 </p>
 
+## Windows 1.9.6 и Android 1.4.2 — восстановление загрузки видео YouTube в локальном режиме
+
+Обновление локального обхода DPI на Windows и Android для обхода новых блокировок видеопотоков YouTube (`*.googlevideo.com`):
+- **Windows 1.9.6 — переход на `zapret2 v1.0.9` (`winws2.exe`) + `Flowseal 2.0.0`:** обновлены 24 стратегии обхода и списки доменов с встроенным профилем `YouTube WS` (`wssize-retry.lua` + `wssize_fixer` для обхода инспекции `ServerHello` на `googlevideo.com`), добавлен точечный сброс Google QUIC (`UDP:443`) для `list-google.txt`, автоматическое включение TCP timestamps перед запуском `winws2.exe` и восстановлено онлайн-обновление данных GitHub
+- **Проверка видеокластеров YouTube (`googlevideo.com`):** подбор стратегий на Windows и Android теперь проверяет не только `www.youtube.com/generate_204`, но и `redirector.googlevideo.com` + реальные медиа-узлы `rr*---sn-*.googlevideo.com` с повтором первого подключения, исключая ложноположительный выбор стратегий с «вечной загрузкой» видео
+- **Android 1.4.2 — обновление `ByeDPI` (`306b65d4`) и профили для YouTube:** исправлена обработка постквантового TLS `X25519MLKEM768`, добавлен `--tls-timeout` для быстрого переключения при молчаливом зависании `googlevideo.com` и `--tls-clamp` (`TCP_WINDOW_CLAMP`) для фрагментации `ServerHello`, добавлены приоритетные профили `YouTube WS (окно + разброс)`, `Фейк TLS (TTL 8 + окно)` и `Задержка + окно TLS (MSS 88)`, восстановлен адаптивный повтор при обрыве TLS по `FIN` до `ServerHello` и сброшен устаревший кэш стратегий
+
 ## Android 1.4.1, Windows 1.9.5 и macOS 1.1.1
 
 Комплексное обновление стабильности, дизайна и протокола `SRKN-Mirage v1.2.0` на всех трёх платформах:
@@ -34,10 +41,10 @@
 
 | Платформа | Версия | Скачать | Требования |
 | --- | --- | --- | --- |
-| **Android** | **1.4.1** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.1/android/SorryRKN-Android-1.4.1.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
-| **Windows** | **1.9.5** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
-| **Windows Portable** | **1.9.5** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
-| **macOS (Apple Silicon)** | **1.1.1** | [**Скачать DMG**](https://github.com/Def01d/SorryRKN/releases/download/macos-v1.1.1/SorryRKN-macOS-arm64.dmg) | macOS 13.0+, Apple Silicon (M1–M4); встроенный Kill Switch |
+| **Android** | **1.4.2** | [**Скачать APK**](https://raw.githubusercontent.com/Def01d/SorryRKN/android-v1.4.2/android/SorryRKN-Android-1.4.2.apk) | Android 8.0+, ARM64 или x86_64; root не нужен |
+| **Windows** | **1.9.6** | [**Скачать установщик**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.6/windows/SorryRKN-Windows-1.9.6-Setup.exe) | Windows 10/11 x64, Intel/AMD; запуск с правами администратора |
+| **Windows Portable** | **1.9.6** | [**Скачать ZIP**](https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.6/windows/SorryRKN-Windows-1.9.6.zip) | Распакуйте весь архив и запустите `SorryRKN.exe` |
+| **macOS (Apple Silicon)** | **1.1.2** | [**Скачать DMG**](https://github.com/Def01d/SorryRKN/releases/download/macos-v1.1.2/SorryRKN-macOS-arm64.dmg) | macOS 13.0+, Apple Silicon (M1–M4); встроенный Kill Switch |
 
 [Что изменилось](CHANGELOG.md) · [Контрольные суммы Android](android/SHA256SUMS.txt) · [Контрольные суммы Windows](windows/SHA256SUMS.txt)
 
@@ -49,7 +56,7 @@
 
 ## Возможности
 
-- **Обход DPI.** Методы для YouTube, Discord и других сайтов; автоматический и ручной выбор. В Windows доступно 22 профиля оригинального zapret/winws.
+- **Обход DPI.** Методы для YouTube, Discord и других сайтов; автоматический и ручной выбор. В Windows доступно 24 профиля оригинального zapret2/winws2 с модулем YouTube WS
 - **Telegram.** Встроенный локальный прокси выбирает подтверждённые TCP/WSS-маршруты и запасные реле. Фоновая проверка показывает ответы пяти DC и задержку; диагностика содержит стадии исходящих попыток. Подключение — одной кнопкой.
 - **Нейросети и Instagram.** Для нейросетей доступен внешний маршрут через выбранный DNS-профиль (по умолчанию Comss) и сравнение восьми сервисов, для Instagram — локальный обход DPI. Android позволяет отдельно отключить внешние маршруты в меню «Маршруты».
 - **Работа в фоне.** Android: плитка рядом с Wi-Fi и Bluetooth. Windows: включение и выключение через системный трей.

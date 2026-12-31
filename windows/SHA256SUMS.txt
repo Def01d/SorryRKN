@@ -1,3 +1,5 @@
+44d1fa694d103bf8ec5cb68a98f039fecac65511ceb0efdc1a7ebf2c43cf6d1a  SorryRKN-Windows-1.9.6-Setup.exe
+76dd2e61c4763330052ecb5a8d65395ac5874d59eb9118a17f322ab95cfc5323  SorryRKN-Windows-1.9.6.zip
 fcefedfa751a2d3966a0aa9daf2b706a01962e117253c3013c2db8f7bdb0f220  SorryRKN-Windows-1.9.5-Setup.exe
 8166b5f329ac5efd025ddd366b9d5fe5978af4f1dcad542e20e31a9aece0984b  SorryRKN-Windows-1.9.5.zip
 f16edc9c7038c19648217a1656707559827ab6c29f5ab7c057d7eafb2bb82e1b  SorryRKN-Windows-1.9.4-Setup.exe

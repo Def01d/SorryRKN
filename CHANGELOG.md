@@ -5,6 +5,13 @@
 Android и Windows имеют независимые номера версий.
 
 
+## Windows 1.9.6 и Android 1.4.2 — восстановление загрузки видео YouTube в локальном режиме
+
+- **Windows 1.9.6 — миграция на `zapret2 v1.0.9` (`winws2.exe`) и `Flowseal 2.0.0` (`88eb5d4a`):** обновлены все 24 стратегии, бинарные блобы (`bin/*.bin`), Lua-модули (`zapret-lib.lua`, `zapret-antidpi.lua`, `wssize-retry.lua`, `quic-upgrade.lua`) и списки доменов; во все стратегии включён профиль `YouTube WS` (`wssize_first_retry` + `wssize_fixer` + `multidisorder` для обхода инспекции `ServerHello` на `googlevideo.com`) и точечный сброс QUIC (`UDP:443`) для `list-google.txt`, чтобы Chrome/браузеры не уходили по HTTP/3 мимо `winws2`
+- **Windows 1.9.6 — надёжный подбор и запуск `winws2.exe`:** автоподбор теперь проверяет `www.youtube.com/generate_204`, `redirector.googlevideo.com/generate_204` и медиа-кластеры `rr*---sn-*.googlevideo.com` с повтором первого подключения; перед запуском `winws2.exe` автоматически включаются TCP timestamps (`netsh interface tcp set global timestamps=enabled`), исправлены онлайн-обновления GitHub для `zapret2`, установщик удаляет устаревший `winws.exe` при обновлении, а устаревшие кэшированные снимки `zapret 1` автоматически пропускаются
+- **Android 1.4.2 — обновление `ByeDPI` (`306b65d4`) и обход блокировок `googlevideo.com`:** исправлена обработка постквантовых TLS-рукопожатий (`X25519MLKEM768` в `packets.c`), добавлен `--tls-timeout` для мгновенного переключения при тихом зависании видеопотока, добавлен нетребующий root флаг `--tls-clamp` (`TCP_WINDOW_CLAMP`) для фрагментации `ServerHello` со снятием ограничения после первых байт ответа, восстановлен адаптивный повтор при удалённом разрыве TLS по `FIN` до `ServerHello`, добавлены профили `YouTube WS (окно + разброс)`, `Фейк TLS (TTL 8 + окно)` и `Задержка + окно TLS (MSS 88)`, обновлены встроенные списки доменов и сброшена схема кэша стратегий (`PROBE_SCHEMA = 2`)
+
+
 ## Windows 1.9.5, Android 1.4.1, macOS 1.1.1 и SRKN-Mirage v1.2.0
 
 - **Android 1.4.1 — исправление открытия сайтов при включённом VPN:** устранён циклический перехват DNS внутри Xray (`inboundTag: ["tun-in"]` на правиле `port: 53 -> dns-out`, выделенный тег `dns-internal` с маршрутизацией `tcp://1.1.1.1` и `tcp://8.8.8.8` строго через основной VPN-выход и реальный физический IPv4 DNS для прямых доменов вместо отсутствующего на Android `localhost`), переход на `registerDefaultNetworkCallback` без ложных перезапусков при одновременных Wi-Fi и LTE, плюс поддержка `keyboard-interactive` в SSH
