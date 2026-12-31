@@ -1,14 +1,14 @@
 {
   "platform": "windows-x64",
-  "versionCode": 10905,
-  "versionName": "1.9.5",
-  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.5/windows/SorryRKN-Windows-1.9.5-Setup.exe",
-  "notes": "Новый тёмный интерфейс «Мои VPS-серверы» в стиле macOS с карточками серверов и таблицей всех 6 протоколов. Добавлена поддержка SSH keyboard-interactive и понятные сообщения об ошибках входа. Обновлён SRKN-Mirage v1.2.0 (фоновый прогрев соединений без задержек, keepalive и серверный SNI-роутинг для WARP) и добавлен DoH-резерв Quad9 (9.9.9.9) для локального режима",
-  "size": 43955503,
-  "sha256": "fcefedfa751a2d3966a0aa9daf2b706a01962e117253c3013c2db8f7bdb0f220",
-  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTA1LCJ2ZXJzaW9uTmFtZSI6IjEuOS41IiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuNS93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjUtU2V0dXAuZXhlIiwibm90ZXMiOiLQndC+0LLRi9C5INGC0ZHQvNC90YvQuSDQuNC90YLQtdGA0YTQtdC50YEgwqvQnNC+0LggVlBTLdGB0LXRgNCy0LXRgNGLwrsg0LIg0YHRgtC40LvQtSBtYWNPUyDRgSDQutCw0YDRgtC+0YfQutCw0LzQuCDRgdC10YDQstC10YDQvtCyINC4INGC0LDQsdC70LjRhtC10Lkg0LLRgdC10YUgNiDQv9GA0L7RgtC+0LrQvtC70L7Qsi4g0JTQvtCx0LDQstC70LXQvdCwINC/0L7QtNC00LXRgNC20LrQsCBTU0gga2V5Ym9hcmQtaW50ZXJhY3RpdmUg0Lgg0L/QvtC90Y/RgtC90YvQtSDRgdC+0L7QsdGJ0LXQvdC40Y8g0L7QsSDQvtGI0LjQsdC60LDRhSDQstGF0L7QtNCwLiDQntCx0L3QvtCy0LvRkdC9IFNSS04tTWlyYWdlIHYxLjIuMCAo0YTQvtC90L7QstGL0Lkg0L/RgNC+0LPRgNC10LIg0YHQvtC10LTQuNC90LXQvdC40Lkg0LHQtdC3INC30LDQtNC10YDQttC10LosIGtlZXBhbGl2ZSDQuCDRgdC10YDQstC10YDQvdGL0LkgU05JLdGA0L7Rg9GC0LjQvdCzINC00LvRjyBXQVJQKSDQuCDQtNC+0LHQsNCy0LvQtdC9IERvSC3RgNC10LfQtdGA0LIgUXVhZDkgKDkuOS45LjkpINC00LvRjyDQu9C+0LrQsNC70YzQvdC+0LPQviDRgNC10LbQuNC80LAiLCJzaXplIjo0Mzk1NTUwMywic2hhMjU2IjoiZmNlZmVkZmE3NTFhMmQzOTY2YTBhYTlkYWYyYjcwNmEwMTk2MmUxMTcyNTNjMzAxM2MyZGI4ZjdiZGIwZjIyMCJ9",
+  "versionCode": 10906,
+  "versionName": "1.9.6",
+  "url": "https://raw.githubusercontent.com/Def01d/SorryRKN/windows-v1.9.6/windows/SorryRKN-Windows-1.9.6-Setup.exe",
+  "notes": "Восстановлена загрузка видео YouTube в локальном режиме: переход на zapret2 v1.0.9 (winws2.exe) и 24 стратегии Flowseal 2.0.0 с модулем YouTube WS (wssize-retry.lua) против блокировки googlevideo.com. Добавлен точечный сброс Google QUIC (UDP:443), автоматическое включение TCP timestamps, проверка медиа-кластеров googlevideo.com при автоподборе и восстановлены онлайн-обновления списков с GitHub",
+  "size": 44204382,
+  "sha256": "44d1fa694d103bf8ec5cb68a98f039fecac65511ceb0efdc1a7ebf2c43cf6d1a",
+  "signed": "eyJwbGF0Zm9ybSI6IndpbmRvd3MteDY0IiwidmVyc2lvbkNvZGUiOjEwOTA2LCJ2ZXJzaW9uTmFtZSI6IjEuOS42IiwidXJsIjoiaHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL0RlZjAxZC9Tb3JyeVJLTi93aW5kb3dzLXYxLjkuNi93aW5kb3dzL1NvcnJ5UktOLVdpbmRvd3MtMS45LjYtU2V0dXAuZXhlIiwibm90ZXMiOiLQktC+0YHRgdGC0LDQvdC+0LLQu9C10L3QsCDQt9Cw0LPRgNGD0LfQutCwINCy0LjQtNC10L4gWW91VHViZSDQsiDQu9C+0LrQsNC70YzQvdC+0Lwg0YDQtdC20LjQvNC1OiDQv9C10YDQtdGF0L7QtCDQvdCwIHphcHJldDIgdjEuMC45ICh3aW53czIuZXhlKSDQuCAyNCDRgdGC0YDQsNGC0LXQs9C40LggRmxvd3NlYWwgMi4wLjAg0YEg0LzQvtC00YPQu9C10LwgWW91VHViZSBXUyAod3NzaXplLXJldHJ5Lmx1YSkg0L/RgNC+0YLQuNCyINCx0LvQvtC60LjRgNC+0LLQutC4IGdvb2dsZXZpZGVvLmNvbS4g0JTQvtCx0LDQstC70LXQvSDRgtC+0YfQtdGH0L3Ri9C5INGB0LHRgNC+0YEgR29vZ2xlIFFVSUMgKFVEUDo0NDMpLCDQsNCy0YLQvtC80LDRgtC40YfQtdGB0LrQvtC1INCy0LrQu9GO0YfQtdC90LjQtSBUQ1AgdGltZXN0YW1wcywg0L/RgNC+0LLQtdGA0LrQsCDQvNC10LTQuNCwLdC60LvQsNGB0YLQtdGA0L7QsiBnb29nbGV2aWRlby5jb20g0L/RgNC4INCw0LLRgtC+0L/QvtC00LHQvtGA0LUg0Lgg0LLQvtGB0YHRgtCw0L3QvtCy0LvQtdC90Ysg0L7QvdC70LDQudC9LdC+0LHQvdC+0LLQu9C10L3QuNGPINGB0L/QuNGB0LrQvtCyINGBIEdpdEh1YiIsInNpemUiOjQ0MjA0MzgyLCJzaGEyNTYiOiI0NGQxZmE2OTRkMTAzYmY4ZWM1Y2I2OGE5OGYwMzlmZWNhYzY1NTExY2ViMGVmZGMxYTdlYmYyYzQzY2Y2ZDFhIn0=",
   "keyId": "f3f23cac9a5a73ef38b20d1241d58593",
-  "signedAt": 1798187407,
-  "expires": 1813739407,
-  "signature": "MEYCIQCQ971rmnl1KbFPKAW2xQ8w8ttrEsZAjZdL/R3Se2/AngIhAJVVd2nPfh+iTrfgA1qVK6qBSCAo6wlyFmqIcmKSruhP"
+  "signedAt": 1798747436,
+  "expires": 1814299436,
+  "signature": "MEUCIQCFxMoWmHGMT4/i6xT4H6fBEzZT0NfOYFWgSK3+cYxyLgIgHGVYvgunC6ulBo+QKHu4h1eEu0kQim06YU6vgET8Mjg="
 }
