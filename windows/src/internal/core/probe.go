@@ -66,8 +66,8 @@ func probeWithDial(ctx context.Context, profile string, dial func(context.Contex
 	}}
 	results := make(chan Target, 2)
 	go func() {
-		t := Target{Name: "YouTube", Stage: "HTTPS"}
-		e := probe204(ctx, client, "https://www.youtube.com/generate_204")
+		t := Target{Name: "YouTube", Stage: "HTTPS / Video"}
+		e := probeYouTube(ctx, client)
 		t.OK = e == nil
 		if e != nil {
 			t.Error = shortError(e)
@@ -95,6 +95,52 @@ func probeWithDial(ctx context.Context, profile string, dial func(context.Contex
 	}
 	check.Seconds = time.Since(start).Seconds()
 	return check
+}
+
+var youtubeMediaEdgeHosts = []string{
+	"rr1---sn-4g5ednsd.googlevideo.com",
+	"rr1---sn-4g5ednly.googlevideo.com",
+}
+
+// probeYouTube verifies both YouTube web and googlevideo.com media delivery.
+// With zapret2 YouTube WS (wssize_first_retry), the very first connection to a
+// new googlevideo.com IP intentionally triggers an ipcache-warming TCP RST so
+// the retry SYN carries a clamped TCP window; probe204Retry mirrors browser retry.
+func probeYouTube(ctx context.Context, client *http.Client) error {
+	if err := probe204(ctx, client, "https://www.youtube.com/generate_204"); err != nil {
+		return err
+	}
+	if err := probe204Retry(ctx, client, "https://redirector.googlevideo.com/generate_204", 2); err != nil {
+		return fmt.Errorf("googlevideo: %w", err)
+	}
+	dnsCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	for _, host := range youtubeMediaEdgeHosts {
+		addrs, err := net.DefaultResolver.LookupIPAddr(dnsCtx, host)
+		if err != nil || len(addrs) == 0 {
+			continue
+		}
+		if err := probe204Retry(ctx, client, "https://"+host+"/generate_204", 2); err != nil {
+			return fmt.Errorf("googlevideo media: %w", err)
+		}
+		break
+	}
+	return nil
+}
+
+func probe204Retry(ctx context.Context, client *http.Client, url string, attempts int) error {
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		if err := probe204(ctx, client, url); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return lastErr
 }
 
 func probe204(ctx context.Context, client *http.Client, url string) error {

@@ -1,4 +1,11 @@
-# Проверки Windows 1.9.4
+# Проверки Windows 1.9.6
+
+- Обновлён локальный пакетный движок до `zapret2 v1.0.9` (`winws2.exe`) и профилей `Flowseal 2.0.0` (`88eb5d4a216c6d68ca3acd23a331038b52d3b889`, 24 стратегии, включая `ALT14`, `FAKE TLS AUTO ALT4` и режим `YouTube WS` с `wssize_first_retry` + `wssize_fixer` для `googlevideo.com`)
+- Для `list-google.txt` добавлен сброс `UDP:443` `quic_initial` (`GoogleQuicDrop`), чтобы браузеры автоматически переходили с блокируемого QUIC на TCP без ручного отключения `chrome://flags/#quic`, а перед запуском `winws2.exe` включаются TCP timestamps (`RFC 7323`) для стратегий с `tcp_ts`
+- Автоподбор YouTube (`probeYouTube`) теперь проверяет не только `www.youtube.com/generate_204`, но и `redirector.googlevideo.com/generate_204` и медиа-узел `rr1---sn-*.googlevideo.com` с учётом первого `TCP RST` от `wssize_first_retry`
+- В GitHub Actions каждый из 24 профилей и комбинация `WithDirect(WithInstagram(...))` проверяются реальным `winws2.exe --dry-run`, а изолированный раннер `native-validation` проверяет запуск `winws2.exe` с `WinDivert`, GUI и установщик без запуска UAC/WinDivert на ПК владельца. Публичные HTTP 204 проверки не подтверждают авторизованные сессии или работу у каждого оператора связи
+
+## Windows 1.9.4
 
 - Проверены защита от IPv6-зависаний по умолчанию (`AAAA NOERROR` + быстрый `no_drop` сброс `2000::/3`), точечная фильтрация только `QUIC` на `UDP:443` и `MTU 1400` (`1360` для `Hysteria2`) через валидатор `sing-box 1.14.4 check` и изолированные тесты `TestIsolatedTUNRelay`, `TestIsolatedTUNProcessExclusion`, `TestIsolatedHTTPSDatagrams`
 - Проверен пул SSH-соединений (`TestSSHForwardPoolOvercomesPerConnectionMaxSessions` с `-race`): 24 одновременных канала без обрывов поверх SSH-сервера с жёстким ограничением `MaxSessions 10` на соединение

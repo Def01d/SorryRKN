@@ -142,7 +142,7 @@ func ActiveData(data, fallback string) string {
 		return fallback
 	}
 	path := filepath.Join(data, "snapshots", p.Revision)
-	if _, e = LoadCatalog(path); e != nil {
+	if cat, e := LoadCatalog(path); e != nil || cat.Engine != 2 {
 		return fallback
 	}
 	return path
@@ -184,9 +184,14 @@ func UpdateData(ctx context.Context, data string) (string, error) {
 		return "", errors.New("invalid upstream tree")
 	}
 	raw := "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/" + commit.SHA + "/"
-	catalog := Catalog{Revision: commit.SHA}
+	catalog := Catalog{Revision: commit.SHA, Engine: 2}
 	assets := map[string]bool{}
+	binAsset := regexp.MustCompile(`^bin/[A-Za-z0-9_.-]+\.bin$`)
 	for _, entry := range tree.Tree {
+		if entry.Type == "blob" && binAsset.MatchString(entry.Path) {
+			assets[entry.Path] = true
+			continue
+		}
 		if entry.Type != "blob" || !regexp.MustCompile(`^general[^/\\]*\.bat$`).MatchString(entry.Path) {
 			continue
 		}
@@ -223,10 +228,13 @@ func UpdateData(ctx context.Context, data string) (string, error) {
 	for file := range assets {
 		limit := int64(1024 * 1024)
 		if strings.HasPrefix(file, "bin/") {
-			limit = 16384
+			limit = 32768
 		}
 		if strings.HasSuffix(file, "-user.txt") {
 			b = []byte{}
+			if strings.Contains(file, "list-general-") {
+				b = []byte("domain.example.abc\n")
+			}
 			if strings.Contains(file, "list-exclude-") {
 				b = buildDNSExcludeDomains(data)
 			}

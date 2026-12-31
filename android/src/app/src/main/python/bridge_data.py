@@ -19,14 +19,19 @@ _update_lock = threading.Lock()
 REPOS = ("Flowseal/zapret-discord-youtube", "Flowseal/tg-ws-proxy")
 MAX_BYTES = 1024 * 1024
 BASE = [
+    {"id": "bye-yt-ws", "name": "ByeDPI / YouTube WS", "engine": "byedpi",
+     "args": ["--tls-clamp", "2", "--disorder", "1+s", "--tlsrec", "1+s"]},
     {"id": "bye-disorder", "name": "ByeDPI / Disorder", "engine": "byedpi", "args": ["--disorder", "1"]},
     {"id": "bye-tls", "name": "ByeDPI / TLS", "engine": "byedpi", "args": ["--tlsrec", "1+s"]},
     {"id": "bye-disorder-tls", "name": "ByeDPI / Disorder + TLS", "engine": "byedpi", "args": ["--disorder", "1", "--tlsrec", "1+s"]},
     {"id": "bye-oob", "name": "ByeDPI / OOB", "engine": "byedpi", "args": ["--oob", "1+s"]},
     {"id": "bye-disoob", "name": "ByeDPI / DisOOB", "engine": "byedpi", "args": ["--disoob", "1+s"]},
     {"id": "bye-split", "name": "ByeDPI / Split SNI", "engine": "byedpi", "args": ["--split", "1+s", "--split", "0+sm"]},
+    {"id": "bye-fake-tls-8", "name": "ByeDPI / Fake TLS Auto", "engine": "byedpi",
+     "args": ["--tls-clamp", "2", "--fake", "-1", "--ttl", "8", "--fake-sni", "www.google.com", "--fake-tls-mod", "r,o", "--tlsrec", "1+s"]},
     *[{"id": "bye-fake-" + str(ttl), "name": "ByeDPI / Fake TTL " + str(ttl), "engine": "byedpi",
        "args": ["--fake", "-1", "--ttl", str(ttl), "--fake-sni", "www.google.com"]} for ttl in (4, 6, 8, 10, 12)],
+    {"id": "tls-ws", "name": "TLS / WS", "args": ["--split-pos=1,midsld", "--tlsrec=sni", "--mss=88"]},
     {"id": "split", "name": "Split", "args": ["--split-pos=1,midsld", "--mss=1200"]},
     {"id": "tls", "name": "TLS", "args": ["--split-pos=1,midsld", "--tlsrec=sni", "--mss=1200"]},
     {"id": "disorder", "name": "Disorder", "args": ["--split-pos=1,midsld", "--disorder", "--mss=1200"]},
@@ -70,37 +75,46 @@ def parse_strategies(scripts):
     for filename, text in sorted(scripts.items()):
         if not re.fullmatch(r"general[^/\\]*\.bat", filename, re.I) or len(text) > 65536:
             raise ValueError("Invalid strategy source")
-        # Join CMD continuations, then inspect individual winws profiles.
+        # Join CMD continuations, then inspect individual winws / winws2 profiles.
         for block in re.split(r"--new\b", text.replace("^\r\n", " ").replace("^\n", " ")):
             if not re.search(r"--filter-tcp=(?:[0-9]+,)*443(?:,|\s|$)", block):
                 continue
             if not re.search(r'--hostlist="?[^\s"]*list-(?:general|google)\.txt', block):
                 continue
+            candidates = []
             mode = re.search(r"--dpi-desync=([a-z,]+)(?:\s|$)", block)
             pos = re.search(r"--dpi-desync-split-pos=([^\s\"^]+)", block)
-            if not mode or not pos:
-                continue
-            modes = mode[1].split(",")
-            if not set(modes) & {"multisplit", "multidisorder", "split", "disorder"}:
-                continue
-            try:
-                positions = split_positions(pos[1])
-            except ValueError:
-                continue  # Future markers require a new APK, not unchecked CLI.
-            args = ["--split-pos=" + positions]
-            disorder = bool(set(modes) & {"multidisorder", "disorder"})
-            if disorder:
-                args.append("--disorder")
-            key = tuple(args)
-            if key in seen:
-                continue
-            seen.add(key)
-            digest = hashlib.sha256(" ".join(args).encode()).hexdigest()[:12]
-            result.append({"id": "adapt-" + digest,
-                           "name": ("Disorder" if disorder else "Split") + " / " + positions,
-                           "source": filename, "args": args})
-            if len(result) == 8:
-                return result
+            if mode and pos:
+                candidates.append((mode[1].split(","), pos[1]))
+            for lua in re.finditer(r"--lua-desync=([a-z_]+):([^\s\"^]+)", block):
+                fn, spec = lua[1], lua[2]
+                m_pos = re.search(r"(?:^|:)pos=([^:\s\"^]+)", spec)
+                if m_pos:
+                    mapped = "multidisorder" if fn in ("multidisorder", "fakeddisorder") else (
+                        "multisplit" if fn in ("multisplit", "fakedsplit") else "")
+                    if mapped:
+                        candidates.append(([mapped], m_pos[1]))
+            for modes, raw_pos in candidates:
+                if not set(modes) & {"multisplit", "multidisorder", "split", "disorder"}:
+                    continue
+                try:
+                    positions = split_positions(raw_pos)
+                except ValueError:
+                    continue  # Future markers require a new APK, not unchecked CLI.
+                args = ["--split-pos=" + positions]
+                disorder = bool(set(modes) & {"multidisorder", "disorder"})
+                if disorder:
+                    args.append("--disorder")
+                key = tuple(args)
+                if key in seen:
+                    continue
+                seen.add(key)
+                digest = hashlib.sha256(" ".join(args).encode()).hexdigest()[:12]
+                result.append({"id": "adapt-" + digest,
+                               "name": ("Disorder" if disorder else "Split") + " / " + positions,
+                               "source": filename, "args": args})
+                if len(result) == 8:
+                    return result
     return result
 
 
@@ -155,7 +169,7 @@ def bye_args(profile_id, directory, adaptive=False,hosts_file='bye-hosts.txt'):
     selected = next(p for p in profiles if p["id"] == profile_id)
     if hosts_file not in ('bye-hosts.txt','bye-instagram-hosts.txt','bye-extras-hosts.txt'):raise ValueError('Invalid hosts file')
     hosts = str(Path(directory) / hosts_file)
-    args = ["--timeout", "3", "--auto-mode", "o,s", "--hosts", hosts, *selected["args"]]
+    args = ["--tcp-timeout", "3", "--tls-timeout", "2.5:1", "--auto-mode", "o,s", "--hosts", hosts, *selected["args"]]
     if adaptive:
         # Triggered per destination, with a cache independent of the app's
         # network cache. Each group retains the host filter and sorting mode.
@@ -178,9 +192,9 @@ def instagram_args(profile_id,directory,adaptive=True):
 def transport_args(preferred=''):
     """Dedicated loopback listener for explicit HTTPS DNS and relay requests."""
     profiles = [p for p in BASE if p.get("engine") == "byedpi"]
-    priority = [preferred, 'bye-tls', 'bye-fake-4', 'bye-disorder', 'bye-fake-6']
+    priority = [preferred, 'bye-tls', 'bye-yt-ws', 'bye-fake-4', 'bye-disorder', 'bye-fake-6']
     ordered = sorted(profiles, key=lambda p: priority.index(p['id']) if p['id'] in priority else len(priority))
-    args = ["--timeout", "2", "--auto-mode", "o,s"]
+    args = ["--tcp-timeout", "2", "--tls-timeout", "2:1", "--auto-mode", "o,s"]
     for index, profile in enumerate(ordered):
         if index:
             args += ["--auto=torst,ssl_err", "--auto-mode=o,s"]

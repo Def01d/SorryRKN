@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,16 +23,88 @@ func TestProfilesBundled(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(c.Profiles) != 22 {
+	if len(c.Profiles) != 24 {
 		t.Fatal(len(c.Profiles))
 	}
+	binDir := filepath.Join(root, "bin")
+	winws2 := filepath.Join(binDir, "winws2.exe")
 	for _, p := range c.Profiles {
-		if _, e = ResolveArgs(p, root, filepath.Join(root, "bin")); e != nil {
-			t.Fatalf("%s: %v", p.ID, e)
+		resolved, err := ResolveArgs(p, root, binDir)
+		if err != nil {
+			t.Fatalf("%s: %v", p.ID, err)
+		}
+		joined := strings.Join(resolved, " ")
+		if !strings.Contains(joined, "GooglevideoWS") || !strings.Contains(joined, "GoogleQuicDrop") {
+			t.Fatalf("%s missing YouTube WS or Google QUIC drop profile", p.ID)
+		}
+		if runtime.GOOS == "windows" {
+			if _, statErr := os.Stat(winws2); statErr == nil {
+				dryArgs := append([]string{"--dry-run"}, resolved...)
+				cmd := exec.Command(winws2, dryArgs...)
+				cmd.Dir = binDir
+				if out, runErr := cmd.CombinedOutput(); runErr != nil {
+					t.Fatalf("winws2 --dry-run failed for %s: %v\n%s", p.ID, runErr, string(out))
+				}
+			}
 		}
 	}
 	if c.Profiles[0].ID != "general" {
 		t.Fatal("wrong initial candidate")
+	}
+	if runtime.GOOS == "windows" {
+		if _, statErr := os.Stat(winws2); statErr == nil {
+			base, err := ResolveArgs(c.Profiles[0], root, binDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			directPath := filepath.Join(t.TempDir(), "direct.txt")
+			_ = os.WriteFile(directPath, []byte("bank.example.test\n"), 0600)
+			igPath := filepath.Join(root, "lists", "instagram.txt")
+			combined := append([]string{"--dry-run"}, WithDirect(WithInstagram(base, igPath), directPath)...)
+			cmd := exec.Command(winws2, combined...)
+			cmd.Dir = binDir
+			if out, runErr := cmd.CombinedOutput(); runErr != nil {
+				t.Fatalf("winws2 --dry-run failed with Instagram+Direct: %v\n%s", runErr, string(out))
+			}
+		}
+	}
+}
+
+func TestProbeYouTubeRequiresGooglevideoAndRetriesFirstReset(t *testing.T) {
+	origEdges := youtubeMediaEdgeHosts
+	youtubeMediaEdgeHosts = nil
+	defer func() { youtubeMediaEdgeHosts = origEdges }()
+
+	// Strategy where www.youtube.com works (204) but googlevideo.com times out / fails MUST fail probeYouTube.
+	brokenClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "www.youtube.com" {
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header)}, nil
+		}
+		return nil, errors.New("connection reset by TSPU")
+	})}
+	if err := probeYouTube(context.Background(), brokenClient); err == nil {
+		t.Fatal("expected probeYouTube to fail when googlevideo.com fails")
+	}
+
+	// Simulate wssize_first_retry resetting the first googlevideo.com connection and succeeding on retry #2.
+	var gvCalls atomic.Int32
+	wsClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "www.youtube.com" {
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header)}, nil
+		}
+		if r.URL.Host == "redirector.googlevideo.com" {
+			if gvCalls.Add(1) == 1 {
+				return nil, errors.New("read: connection reset by peer (wssize_first_retry)")
+			}
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header)}, nil
+		}
+		return nil, errors.New("unexpected host: " + r.URL.Host)
+	})}
+	if err := probeYouTube(context.Background(), wsClient); err != nil {
+		t.Fatalf("expected probeYouTube to succeed after wssize_first_retry reset, got %v", err)
+	}
+	if gvCalls.Load() != 2 {
+		t.Fatalf("expected 2 googlevideo attempts, got %d", gvCalls.Load())
 	}
 }
 func TestProfileRejectsCodeAndTraversal(t *testing.T) {
@@ -278,6 +354,17 @@ func TestSnapshotRejectsPathTraversal(t *testing.T) {
 	SaveJSON(filepath.Join(dir, "current-data.json"), map[string]string{"revision": "../../evil"})
 	if ActiveData(dir, "bundled") != "bundled" {
 		t.Fatal("unsafe snapshot accepted")
+	}
+	legacyRev := strings.Repeat("a", 40)
+	legacyDir := filepath.Join(dir, "snapshots", legacyRev)
+	_ = os.MkdirAll(legacyDir, 0700)
+	_ = SaveJSON(filepath.Join(legacyDir, "profiles.json"), Catalog{
+		Revision: legacyRev,
+		Profiles: []Profile{{ID: "general", Name: "Основной", Args: []string{"--wf-tcp=443", "--wf-udp=443", "--dpi-desync=fake"}}},
+	})
+	_ = SaveJSON(filepath.Join(dir, "current-data.json"), map[string]string{"revision": legacyRev})
+	if ActiveData(dir, "bundled") != "bundled" {
+		t.Fatal("outdated zapret1 snapshot was not skipped")
 	}
 }
 func TestDNSSingleflightCoalescesConcurrentQueries(t *testing.T) {

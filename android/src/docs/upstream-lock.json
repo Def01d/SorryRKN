@@ -5,7 +5,7 @@
   },
   "zapret-discord-youtube": {
     "repository": "https://github.com/Flowseal/zapret-discord-youtube",
-    "commit": "eb16c1419057e36b8a36fbe7c959483450e6ac8b"
+    "commit": "88eb5d4a216c6d68ca3acd23a331038b52d3b889"
   },
   "zapret": {
     "repository": "https://github.com/bol-van/zapret",
@@ -17,6 +17,6 @@
   },
   "byedpi": {
     "repository": "https://github.com/hufrea/byedpi",
-    "commit": "ba532298de7b28cfe854aea83d061369d13ca290"
+    "commit": "306b65d4acb3d9b1bb253974867287fb677b13be"
   }
 }

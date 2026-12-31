@@ -70,7 +70,7 @@ def test_local_extras_args_are_bounded_and_direct_exclusions_win(tmp_path,builti
     assert ('instagram.com' in hosts)==builtins
     assert ('oaistatsig.com' in hosts)==builtins
     assert 'cloudflare.com' not in hosts and 'workos.com' not in hosts
-    assert args[-1]=='--auto=none' and args.count('--auto=torst,ssl_err')==10
+    assert args[-1]=='--auto=none' and args.count('--auto=torst,ssl_err')==len([p for p in bridge_data.BASE if p.get('engine')=='byedpi'])-1
     assert all('bye-extras-hosts.txt' in a for a in args if a.startswith('--hosts='))
     routes=Routes(tmp_path,{'own_ip':True,'ai':1084,'instagram':1084,'builtin_extras':builtins,
                            'geo_domains':['custom.example','chatgpt.com'],

@@ -37,8 +37,22 @@ func (c *child) Stop() {
 	})
 }
 
+var tcpTimestampsOnce sync.Once
+
+func isZapretBinary(name string) bool {
+	return strings.EqualFold(name, "winws.exe") || strings.EqualFold(name, "winws2.exe")
+}
+
+func ensureTCPTimestampsEnabled() {
+	tcpTimestampsOnce.Do(func() {
+		cmd := exec.Command("netsh", "interface", "tcp", "set", "global", "timestamps=enabled")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		_ = cmd.Run()
+	})
+}
+
 // FindConflictingPacketInterceptors detects third-party WinDivert DPI tools
-// (external winws.exe or goodbyedpi.exe) that corrupt 0-hop TUN packets when VPN is active.
+// (external winws.exe, winws2.exe, or goodbyedpi.exe) that corrupt 0-hop TUN packets when VPN is active.
 func FindConflictingPacketInterceptors() string {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -54,8 +68,8 @@ func FindConflictingPacketInterceptors() string {
 		}
 		name := strings.TrimSpace(windows.UTF16ToString(entry.ExeFile[:]))
 		switch {
-		case strings.EqualFold(name, "winws.exe"):
-			return "zapret (winws.exe)"
+		case isZapretBinary(name):
+			return "zapret (" + name + ")"
 		case strings.EqualFold(name, "goodbyedpi.exe"):
 			return "GoodbyeDPI (goodbyedpi.exe)"
 		}
@@ -63,18 +77,19 @@ func FindConflictingPacketInterceptors() string {
 	return ""
 }
 func (Runner) Start(program string, args []string, dir string, input []byte, log string) (core.Process, error) {
-	if strings.EqualFold(filepath.Base(program), "winws.exe") {
+	if isZapretBinary(filepath.Base(program)) {
 		snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 		if err == nil {
 			defer windows.CloseHandle(snapshot)
 			entry := windows.ProcessEntry32{}
 			entry.Size = uint32(unsafe.Sizeof(entry))
 			for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-				if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "winws.exe") && entry.ParentProcessID != uint32(os.Getpid()) {
+				if isZapretBinary(windows.UTF16ToString(entry.ExeFile[:])) && entry.ParentProcessID != uint32(os.Getpid()) {
 					return nil, errors.New("закройте другой zapret перед включением SorryRKN")
 				}
 			}
 		}
+		ensureTCPTimestampsEnabled()
 	}
 	job, e := windows.CreateJobObject(nil, nil)
 	if e != nil {

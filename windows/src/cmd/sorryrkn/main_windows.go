@@ -271,7 +271,7 @@ func main() {
 		}
 	}
 	os.MkdirAll(data, 0700)
-	if _, e = os.Stat(filepath.Join(root, "zapret", "bin", "winws.exe")); e != nil {
+	if _, e = os.Stat(filepath.Join(root, "zapret", "bin", "winws2.exe")); e != nil {
 		errorMessage("Не найдены компоненты. Распакуйте архив целиком или установите SorryRKN через установщик.")
 		return
 	}

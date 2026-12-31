@@ -315,14 +315,32 @@ func WriteBypassList(data string, r DomainRules) (string, error) {
 	return path, nil
 }
 
-// First matching winws profile forwards unchanged; it outranks all desync rules.
+func isGlobalZapretArg(arg string) bool {
+	for _, prefix := range []string{"--wf-", "--ipcache-", "--blob=", "--lua-init=", "--lua-gc=", "--ctrack-"} {
+		if strings.HasPrefix(arg, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isZapret2Args(args []string) bool {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--wf-tcp-out=") || strings.HasPrefix(arg, "--wf-udp-out=") || strings.HasPrefix(arg, "--lua-init=") || strings.HasPrefix(arg, "--lua-desync=") {
+			return true
+		}
+	}
+	return false
+}
+
+// First matching winws/winws2 profile forwards unchanged; it outranks all desync rules.
 func WithDirect(args []string, list string) []string {
 	if list == "" {
 		return args
 	}
 	global, profiles := []string{}, []string{}
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--wf-") {
+		if isGlobalZapretArg(arg) {
 			global = append(global, arg)
 		} else {
 			profiles = append(profiles, arg)

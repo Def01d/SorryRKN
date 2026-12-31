@@ -8,16 +8,20 @@ import (
 )
 
 func main() {
-	root := os.Args[1]
-	c, e := core.CatalogFromDir(root, "Flowseal 1.10.3")
+	source := os.Args[1]
+	target := source
+	if len(os.Args) > 2 {
+		target = os.Args[2]
+	}
+	c, e := core.CatalogFromDir(source, "Flowseal 2.0.0")
 	if e != nil {
 		panic(e)
 	}
-	if e = core.SaveJSON(filepath.Join(root, "profiles.json"), c); e != nil {
+	if e = core.SaveJSON(filepath.Join(target, "profiles.json"), c); e != nil {
 		panic(e)
 	}
 	for _, p := range c.Profiles {
-		if _, e = core.ResolveArgs(p, root, filepath.Join(root, "bin")); e != nil {
+		if _, e = core.ResolveArgs(p, target, filepath.Join(target, "bin")); e != nil {
 			panic(e)
 		}
 	}

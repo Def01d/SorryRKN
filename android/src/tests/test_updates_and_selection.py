@@ -142,9 +142,17 @@ async def test_block_page_and_wrong_discord_response_are_not_success():
         return httpx.Response(200, json={"url": "wss://blocking.invalid"})
     result = await probe.probe_async(1082, Control(), httpx.MockTransport(handle))
     assert result["passed"] == 0 and not result["complete"]
-    transport = httpx.MockTransport(lambda r: httpx.Response(204) if "youtube" in r.url.host
+    transport = httpx.MockTransport(lambda r: httpx.Response(204) if ("youtube" in r.url.host or "googlevideo" in r.url.host)
                                     else httpx.Response(200, json={"url": "wss://gateway.discord.gg"}))
     assert (await probe.probe_async(1082, Control(), transport))["complete"]
+    assert (await probe.probe_async(1082, Control(), transport, full_youtube=True))["complete"]
+
+    # When www.youtube.com succeeds (204) but googlevideo.com fails, full_youtube MUST reject the strategy.
+    gv_blocked = httpx.MockTransport(lambda r: httpx.Response(502) if "googlevideo" in r.url.host
+                                     else (httpx.Response(204) if "youtube" in r.url.host
+                                           else httpx.Response(200, json={"url": "wss://gateway.discord.gg"})))
+    res_blocked = await probe.probe_async(1082, Control(), gv_blocked, full_youtube=True)
+    assert not res_blocked["complete"] and res_blocked["passed"] == 1
 
 
 @pytest.mark.asyncio
@@ -275,8 +283,13 @@ def test_byedpi_adaptive_native_configuration_and_host_exclusions(store):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
     args = json.loads(data.bye_args("bye-disorder",store,True))
-    assert args.count("--auto=torst,ssl_err") == 10
+    expected_auto = len([p for p in data.BASE if p.get("engine") == "byedpi"]) - 1
+    assert args.count("--auto=torst,ssl_err") == expected_auto
     assert args[-1] == "--auto=none"
+    parsed_v2 = data.parse_strategies({
+        "general (ALT14).bat": '--filter-tcp=443 --hostlist="%LISTS%list-google.txt" --lua-desync=multidisorder:pos=1,midsld:ip_id=zero --new'
+    })
+    assert parsed_v2 and parsed_v2[0]["args"] == ["--split-pos=1,midsld", "--disorder"]
     native = subprocess.Popen([str(ROOT / "build/test-byedpi"), "--ip", "127.0.0.1", f"--port={port}", *args],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     import time

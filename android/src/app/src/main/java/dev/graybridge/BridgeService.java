@@ -408,7 +408,7 @@ public class BridgeService extends VpnService {
             }
         }
         if(!extended) {
-            List<String> quick=Arrays.asList("bye-disorder","tls","bye-oob","split","bye-tls","bye-fake-8");
+            List<String> quick=Arrays.asList("bye-yt-ws","bye-disorder-tls","bye-fake-tls-8","tls","bye-oob","bye-disorder");
             String discordLast=Settings.prefs(this).getString(key+"_discord","");
             profiles.sort(Comparator.comparingInt(p->p.id.equals(last)||p.id.equals(discordLast)?-1:
                 quick.contains(p.id)?quick.indexOf(p.id):quick.size()));

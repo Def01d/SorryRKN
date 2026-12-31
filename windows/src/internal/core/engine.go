@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 )
@@ -272,7 +271,8 @@ func (e *Engine) run(ctx context.Context, c Config, secret string, extended bool
 				args = WithUserDPI(args, userDPIList)
 			}
 			args = WithDirect(args, directList)
-			process, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), args, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+			runDir := zapretWorkDir(dir, filepath.Join(e.root, "zapret", "bin"))
+			process, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), args, runDir, nil, filepath.Join(e.data, "dpi.log"))
 			if err != nil {
 				fail(err)
 				return
@@ -301,8 +301,9 @@ func (e *Engine) run(ctx context.Context, c Config, secret string, extended bool
 			}
 			if check.Complete() || c.Method != "auto" {
 				winwsArgs := append([]string(nil), args...)
+				winwsDir := runDir
 				children = append(children, childSpec{proc: process, restart: func() (Process, error) {
-					return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), winwsArgs, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+					return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), winwsArgs, winwsDir, nil, filepath.Join(e.data, "dpi.log"))
 				}})
 				s.DPI = true
 				s.Profile = p.Name
@@ -329,11 +330,12 @@ func (e *Engine) run(ctx context.Context, c Config, secret string, extended bool
 					args = WithUserDPI(args, userDPIList)
 				}
 				args = WithDirect(args, directList)
-				p, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), args, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+				runDir := zapretWorkDir(dir, filepath.Join(e.root, "zapret", "bin"))
+				p, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), args, runDir, nil, filepath.Join(e.data, "dpi.log"))
 				if err == nil {
 					winwsArgs := append([]string(nil), args...)
 					children = append(children, childSpec{proc: p, restart: func() (Process, error) {
-						return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), winwsArgs, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+						return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), winwsArgs, runDir, nil, filepath.Join(e.data, "dpi.log"))
 					}})
 					s.DPI = true
 					s.Profile = best.Name
@@ -354,7 +356,14 @@ func (e *Engine) run(ctx context.Context, c Config, secret string, extended bool
 		}
 	} else {
 		if instagramOn || userDPIList != "" {
-			args := []string{"--wf-tcp=80,443", "--wf-udp=443"}
+			luaDir := filepath.Join(e.root, "zapret", "lua")
+			args := []string{
+				"--wf-tcp-out=80,443",
+				"--wf-udp-out=443",
+				"--lua-init=@" + filepath.Join(luaDir, "blobs.lua"),
+				"--lua-init=@" + filepath.Join(luaDir, "zapret-lib.lua"),
+				"--lua-init=@" + filepath.Join(luaDir, "zapret-antidpi.lua"),
+			}
 			if instagramOn {
 				args = WithInstagram(args, filepath.Join(e.root, "zapret", "lists", "instagram.txt"))
 			}
@@ -362,14 +371,14 @@ func (e *Engine) run(ctx context.Context, c Config, secret string, extended bool
 				args = WithUserDPI(args, userDPIList)
 			}
 			args = WithDirect(args, directList)
-			p, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), args, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+			p, err := e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), args, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
 			if err != nil {
 				fail(err)
 				return
 			}
 			winwsArgs := append([]string(nil), args...)
 			children = append(children, childSpec{proc: p, restart: func() (Process, error) {
-				return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws.exe"), winwsArgs, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
+				return e.runner.Start(filepath.Join(e.root, "zapret", "bin", "winws2.exe"), winwsArgs, filepath.Join(e.root, "zapret", "bin"), nil, filepath.Join(e.data, "dpi.log"))
 			}})
 		}
 		s.Status = "on"
@@ -509,17 +518,38 @@ func waitPort(ctx context.Context, p Process, address string, timeout time.Durat
 	}
 	return errors.New("порт не открылся")
 }
+func zapretWorkDir(dataDir, defaultBinDir string) string {
+	candidate := filepath.Join(dataDir, "bin")
+	if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+		return candidate
+	}
+	return defaultBinDir
+}
+
 func WithInstagram(args []string, list string) []string {
 	var global, profiles []string
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--wf-") {
+		if isGlobalZapretArg(arg) {
 			global = append(global, arg)
 		} else {
 			profiles = append(profiles, arg)
 		}
 	}
-	result := append(global, "--filter-udp=443", "--hostlist="+list, "--dpi-desync=fake", "--dpi-desync-repeats=6", "--new",
-		"--filter-tcp=80,443", "--hostlist="+list, "--dpi-desync=fake,multidisorder", "--dpi-desync-split-pos=1,midsld", "--dpi-desync-fooling=badseq")
+	var result []string
+	if isZapret2Args(args) {
+		result = append(global,
+			"--filter-udp=443", "--hostlist="+list, "--payload=quic_initial", "--lua-desync=drop", "--new",
+			"--filter-tcp=80,443", "--hostlist="+list,
+			"--payload=tls_client_hello",
+			"--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+			"--lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+			"--payload=http_req",
+			"--lua-desync=multidisorder:pos=method+2",
+		)
+	} else {
+		result = append(global, "--filter-udp=443", "--hostlist="+list, "--dpi-desync=fake", "--dpi-desync-repeats=6", "--new",
+			"--filter-tcp=80,443", "--hostlist="+list, "--dpi-desync=fake,multidisorder", "--dpi-desync-split-pos=1,midsld", "--dpi-desync-fooling=badseq")
+	}
 	if len(profiles) > 0 {
 		result = append(result, "--new")
 		result = append(result, profiles...)

@@ -40,6 +40,7 @@ var internalSorryRKNExes = map[string]bool{
 	"sorryrkn.exe":      true,
 	"sorryrkn-tray.exe": true,
 	"winws.exe":         true,
+	"winws2.exe":        true,
 	"sing-box.exe":      true,
 	"signal.exe":        true,
 	"check-network.exe": true,

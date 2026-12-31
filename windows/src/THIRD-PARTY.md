@@ -4,9 +4,9 @@
 
 | Компонент | Источник и версия | Лицензия в исходниках |
 | --- | --- | --- |
-| Профили Flowseal | [zapret-discord-youtube 1.10.3](https://github.com/Flowseal/zapret-discord-youtube/tree/1.10.3) | `licenses/zapret-MIT.txt` |
+| Профили Flowseal | [zapret-discord-youtube 2.0.0 (`88eb5d4a216c6d68ca3acd23a331038b52d3b889`)](https://github.com/Flowseal/zapret-discord-youtube/tree/88eb5d4a216c6d68ca3acd23a331038b52d3b889) | `licenses/zapret-MIT.txt` |
 | Telegram-прокси | [tg-ws-proxy, снимок 50c980e9ea7460f4a52ef795b5abc4682a15f8a3](https://github.com/Flowseal/tg-ws-proxy/tree/50c980e9ea7460f4a52ef795b5abc4682a15f8a3), адаптация находится в `runtime/app/proxy` | `licenses/Flowseal-tg-ws-proxy-MIT.txt` |
-| zapret/winws | [bol-van/zapret](https://github.com/bol-van/zapret), бинарный runtime сообщает v72.9 и commit `c849e55ef0f1c244206f5a05ff7b1ab41a3824ee` | `licenses/zapret-MIT.txt` |
+| zapret2/winws2 | [bol-van/zapret2 v1.0.9](https://github.com/bol-van/zapret2/releases/tag/v1.0.9), бинарный runtime из закреплённого снимка Flowseal 2.0.0 | `licenses/zapret-MIT.txt` |
 | WinDivert | [basil00/WinDivert](https://github.com/basil00/WinDivert), неизменённые DLL и драйвер из закреплённого runtime | `licenses/WinDivert-LGPL3.txt` |
 | Cygwin | [Cygwin](https://cygwin.com/), неизменённая DLL из закреплённого runtime | `licenses/Cygwin-License.txt` |
 | CPython | [Python 3.12.10](https://www.python.org/downloads/release/python-31210/), Windows embeddable x64 | `licenses/Python.txt` |

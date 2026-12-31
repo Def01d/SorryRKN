@@ -92,8 +92,16 @@ func nativeTests(report map[string]any) {
 		report["winws_error"] = listError.Error()
 		return
 	}
-	args := core.WithDirect([]string{"--wf-tcp=18888", "--wf-udp=18889", "--filter-tcp=18888", "--dpi-desync=fake"}, list)
-	child, e = runner.Start(filepath.Join(root, "zapret", "bin", "winws.exe"), args, filepath.Join(root, "zapret", "bin"), nil, filepath.Join(data, "winws-test.log"))
+	luaDir := filepath.Join(root, "zapret", "lua")
+	args := core.WithDirect([]string{
+		"--wf-tcp-out=18888",
+		"--wf-udp-out=18889",
+		"--lua-init=@" + filepath.Join(luaDir, "zapret-lib.lua"),
+		"--lua-init=@" + filepath.Join(luaDir, "zapret-antidpi.lua"),
+		"--filter-tcp=18888",
+		"--lua-desync=pass",
+	}, list)
+	child, e = runner.Start(filepath.Join(root, "zapret", "bin", "winws2.exe"), args, filepath.Join(root, "zapret", "bin"), nil, filepath.Join(data, "winws-test.log"))
 	if e == nil {
 		time.Sleep(time.Second)
 		report["winws_started"] = child.Alive()

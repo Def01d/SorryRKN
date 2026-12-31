@@ -6,6 +6,7 @@ import java.util.List;
 
 /** Local per-network choices. Unrelated list/TG updates do not invalidate them. */
 final class StrategyMemory {
+    private static final int PROBE_SCHEMA = 2;
     static final class Choice {
         final Strategies.Profile youtube, discord;
         final int discordQuality;
@@ -23,13 +24,9 @@ final class StrategyMemory {
     static Choice load(Context c,String key,List<Strategies.Profile> profiles) {
         try {
             String value=Settings.prefs(c).getString(key+"_memory","");
-            if(value.isEmpty()) {
-                // Migrate existing successful choices, then verify in the background.
-                Strategies.Profile youtube=find(profiles,Settings.prefs(c).getString(key,""));
-                Strategies.Profile discord=find(profiles,Settings.prefs(c).getString(key+"_discord",""));
-                return youtube==null?null:new Choice(youtube,discord==null?youtube:discord,discord==null?4:6);
-            }
+            if(value.isEmpty()) return null;
             JSONObject saved=new JSONObject(value);
+            if(saved.optInt("probe_schema",0)!=PROBE_SCHEMA) return null;
             Strategies.Profile youtube=find(profiles,saved.optString("youtube"));
             Strategies.Profile discord=find(profiles,saved.optString("discord"));
             if(youtube==null||discord==null||!signature(youtube).equals(saved.optString("youtube_args"))||
@@ -40,7 +37,8 @@ final class StrategyMemory {
     static void save(Context c,String key,Strategies.Profile youtube,Strategies.Profile discord,int quality) {
         if(youtube==null||discord==null)return;
         try {
-            JSONObject saved=new JSONObject().put("youtube",youtube.id).put("discord",discord.id)
+            JSONObject saved=new JSONObject().put("probe_schema",PROBE_SCHEMA)
+                .put("youtube",youtube.id).put("discord",discord.id)
                 .put("youtube_args",signature(youtube)).put("discord_args",signature(discord))
                 .put("discord_quality",quality);
             Settings.prefs(c).edit().putString(key+"_memory",saved.toString()).apply();

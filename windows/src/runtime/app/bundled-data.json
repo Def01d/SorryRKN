@@ -2,7 +2,7 @@
   "schema": 1,
   "checked": 0,
   "commits": {
-    "Flowseal/zapret-discord-youtube": "eb16c1419057e36b8a36fbe7c959483450e6ac8b",
+    "Flowseal/zapret-discord-youtube": "88eb5d4a216c6d68ca3acd23a331038b52d3b889",
     "Flowseal/tg-ws-proxy": "50c980e9ea7460f4a52ef795b5abc4682a15f8a3"
   },
   "hosts": [
@@ -65,10 +65,10 @@
     "localizeapi.com",
     "klipy.com",
     "live-video.net",
+    "googlevideo.com",
     "yt3.ggpht.com",
     "yt4.ggpht.com",
     "yt3.googleusercontent.com",
-    "googlevideo.com",
     "jnn-pa.googleapis.com",
     "stable.dl2.discordapp.net",
     "wide-youtube.l.google.com",
@@ -147,6 +147,8 @@
     "3dnews.ru",
     "microsoft.com",
     "microsoftonline.com",
+    "msftconnecttest.com",
+    "msftncsi.com",
     "live.com",
     "sharepoint.com",
     "minecraft.net",
@@ -156,6 +158,7 @@
     "boosty.to",
     "tanki.su",
     "lesta.ru",
+    "lesta.pw",
     "korabli.su",
     "tanksblitz.ru",
     "reg.ru",
@@ -242,11 +245,45 @@
   ],
   "profiles": [
     {
+      "id": "adapt-2d3a4f035785",
+      "name": "Split / 1,sld+1,midsld+1",
+      "source": "general (ALT).bat",
+      "args": [
+        "--split-pos=1,sld+1,midsld+1"
+      ]
+    },
+    {
+      "id": "adapt-eb754297429c",
+      "name": "Split / sld,sld+3,endhost-1",
+      "source": "general (ALT11).bat",
+      "args": [
+        "--split-pos=sld,sld+3,endhost-1"
+      ]
+    },
+    {
       "id": "adapt-972db86ae95f",
       "name": "Split / 1",
       "source": "general (ALT11).bat",
       "args": [
         "--split-pos=1"
+      ]
+    },
+    {
+      "id": "adapt-33291c8ed865",
+      "name": "Disorder / 1,sld+2,midsld+2,endhost-3",
+      "source": "general (ALT14).bat",
+      "args": [
+        "--split-pos=1,sld+2,midsld+2,endhost-3",
+        "--disorder"
+      ]
+    },
+    {
+      "id": "adapt-e57f300865df",
+      "name": "Disorder / 1,midsld",
+      "source": "general (ALT14).bat",
+      "args": [
+        "--split-pos=1,midsld",
+        "--disorder"
       ]
     },
     {
@@ -258,20 +295,19 @@
       ]
     },
     {
-      "id": "adapt-a8e155e777ed",
-      "name": "Split / 2,sniext+1",
-      "source": "general (ALT7).bat",
+      "id": "adapt-771ea2ea9977",
+      "name": "Split / 1,sld,sld+3,endhost-1",
+      "source": "general (ALT4).bat",
       "args": [
-        "--split-pos=2,sniext+1"
+        "--split-pos=1,sld,sld+3,endhost-1"
       ]
     },
     {
-      "id": "adapt-e57f300865df",
-      "name": "Disorder / 1,midsld",
-      "source": "general (FAKE TLS AUTO).bat",
+      "id": "adapt-076f6bc344c9",
+      "name": "Split / 2,sld+2,midsld+2,endhost-3",
+      "source": "general (ALT7).bat",
       "args": [
-        "--split-pos=1,midsld",
-        "--disorder"
+        "--split-pos=2,sld+2,midsld+2,endhost-3"
       ]
     }
   ]

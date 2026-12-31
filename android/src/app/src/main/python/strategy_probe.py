@@ -8,11 +8,13 @@ from discord_gateway import check_gateway,HOST as GATEWAY_HOST
 
 TARGETS = (("YouTube", "https://www.youtube.com/generate_204", 204),
            ("Discord", "https://discord.com/api/v10/gateway", 200))
+YOUTUBE_REDIRECTOR = ("YouTube Video", "https://redirector.googlevideo.com/generate_204", 204)
+YOUTUBE_MEDIA_EDGE = ("YouTube Media", "https://rr1---sn-4g5ednsd.googlevideo.com/generate_204", 204)
 CDN_TARGET=('Discord CDN','https://cdn.discordapp.com/embed/avatars/0.png',200)
 
 
 def acceptable(name, response, payload):
-    if name == "YouTube":
+    if name in ("YouTube", "YouTube Video", "YouTube Media"):
         return response.status_code == 204 and not payload
     if name == "Discord" and response.status_code == 200:
         try:
@@ -52,12 +54,13 @@ async def check_detail(client,target):
     return detail
 
 
-async def probe_async(port, control, transport=None, verify=True, timeout=3, bootstrap=True,full_discord=False,addresses=None,gateway_check=None,fallback_port=None):
+async def probe_async(port, control, transport=None, verify=True, timeout=3, bootstrap=True,full_discord=False,addresses=None,gateway_check=None,fallback_port=None,full_youtube=False):
     if transport is None and bootstrap:
         # Use the same verified DoH path as the VPN. SOCKS remote DNS would
         # otherwise resolve target names using the operator's system DNS.
         resolver=Resolver(port,fallback_port=fallback_port) if fallback_port else Resolver(port)
         hosts={httpx.URL(target[1]).host for target in TARGETS}
+        if full_youtube:hosts.update((httpx.URL(YOUTUBE_REDIRECTOR[1]).host,httpx.URL(YOUTUBE_MEDIA_EDGE[1]).host))
         if full_discord:hosts.update((GATEWAY_HOST,httpx.URL(CDN_TARGET[1]).host))
         tasks={host:asyncio.create_task(resolver.resolve(host)) for host in hosts}
         dns_timed_out=False
@@ -84,7 +87,7 @@ async def probe_async(port, control, transport=None, verify=True, timeout=3, boo
             await resolver.close()
         inner=httpx.AsyncHTTPTransport(proxy=f"socks5://127.0.0.1:{int(port)}",verify=verified_context() if verify is True else verify,trust_env=False)
         transport=PinnedTransport(inner,addresses)
-        result=await probe_async(port,control,transport,verify,timeout,bootstrap=False,full_discord=full_discord,addresses=addresses,gateway_check=gateway_check)
+        result=await probe_async(port,control,transport,verify,timeout,bootstrap=False,full_discord=full_discord,addresses=addresses,gateway_check=gateway_check,full_youtube=full_youtube)
         result["dns"]={"ok":bool(addresses),"provider":provider,"resolved":len(addresses),"total":len(hosts)}
         if dns_timed_out:result["dns"]["timed_out"]=True
         return result
@@ -102,6 +105,23 @@ async def probe_async(port, control, transport=None, verify=True, timeout=3, boo
             if addresses is not None and httpx.URL(target[1]).host not in addresses:
                 return {"name":target[0],"ok":False,"stage":"DNS","error":"Нет DNS-ответа"}
             return await check_detail(client,target)
+        async def http_check_retry(target):
+            res = await http_check(target)
+            if not res["ok"] and res["stage"] != "DNS" and control.keepRunning():
+                res = await http_check(target)
+            return res
+        async def youtube_check(target):
+            web_task = asyncio.create_task(http_check(target))
+            redir_task = asyncio.create_task(http_check_retry(YOUTUBE_REDIRECTOR))
+            extra_tasks = [web_task, redir_task]
+            edge_host = httpx.URL(YOUTUBE_MEDIA_EDGE[1]).host
+            if addresses is None or edge_host in addresses:
+                extra_tasks.append(asyncio.create_task(http_check_retry(YOUTUBE_MEDIA_EDGE)))
+            parts = await asyncio.gather(*extra_tasks)
+            failure = next((p for p in parts if not p["ok"]), None)
+            if failure is None:
+                return {"name": "YouTube", "ok": True, "stage": "HTTP / Video", "error": ""}
+            return {"name": "YouTube", "ok": False, "stage": failure["stage"], "error": failure["error"]}
         async def discord_check(target):
             async def gateway():
                 if addresses is not None and GATEWAY_HOST not in addresses:
@@ -111,7 +131,10 @@ async def probe_async(port, control, transport=None, verify=True, timeout=3, boo
                 result=await request;result['name']=name;discord_parts[name]=result
             await asyncio.gather(record('API',http_check(target)),record('Gateway',gateway()),record('CDN',http_check(CDN_TARGET)))
             return discord_result()
-        tasks = [asyncio.create_task(discord_check(target) if full_discord and target[0]=='Discord' else http_check(target)) for target in TARGETS]
+        tasks = [asyncio.create_task(
+            discord_check(target) if full_discord and target[0]=='Discord'
+            else youtube_check(target) if full_youtube and target[0]=='YouTube'
+            else http_check(target)) for target in TARGETS]
         group = asyncio.gather(*tasks)
         try:
             # Total per-candidate deadline also bounds a peer sending bytes slowly.
@@ -140,7 +163,7 @@ async def probe_async(port, control, transport=None, verify=True, timeout=3, boo
 
 def probe(port, control, fallback_port=None):
     try:
-        return json.dumps(asyncio.run(probe_async(port, control,full_discord=True,fallback_port=fallback_port)))
+        return json.dumps(asyncio.run(probe_async(port, control,full_discord=True,fallback_port=fallback_port,full_youtube=True)))
     except asyncio.CancelledError:
         return json.dumps({"cancelled": True, "passed": 0, "total": len(TARGETS), "complete": False})
 

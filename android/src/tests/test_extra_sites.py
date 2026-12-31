@@ -108,7 +108,7 @@ async def test_real_instagram_byedpi_route_and_ai_dns_failure_never_use_original
     setup_routes(tmp_path)
     (tmp_path/'bundled-data.json').write_bytes((ROOT/'app/src/main/assets/bundled-data.json').read_bytes())
     options=json.loads(data.instagram_args('bye-disorder',tmp_path))
-    assert options[-1]=='--auto=none' and options.count('--auto=torst,ssl_err')==10
+    assert options[-1]=='--auto=none' and options.count('--auto=torst,ssl_err')==len([p for p in data.BASE if p.get('engine')=='byedpi'])-1
     assert all('bye-instagram-hosts.txt' in x for x in options if x.startswith('--hosts='))
     hosts=(tmp_path/'bye-instagram-hosts.txt').read_text().splitlines()
     assert 'instagram.com' in hosts and 'youtube.com' not in hosts
